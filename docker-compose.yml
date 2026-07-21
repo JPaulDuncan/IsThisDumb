@@ -2,7 +2,7 @@
 #
 #   cp .env.example .env    # optional: add ANTHROPIC_API_KEY etc.
 #   docker compose up --build
-#   → http://localhost:3000
+#   → http://localhost:15730
 #
 # Reports (permalinks/history) persist in the yayornay-data volume.
 
@@ -10,12 +10,12 @@ services:
   yayornay:
     build: .
     ports:
-      - "${PORT:-3000}:3000"
+      - "${PORT:-15730}:15730"
     env_file:
       - path: .env
         required: false # boots in mock mode if no .env exists
     environment:
-      PORT: 3000
+      PORT: 15730
       # To use the local-LLM engine with the sidecar below, uncomment:
       # YAYORNAY_PROVIDER: ollama
       # OLLAMA_HOST: http://ollama:11434
@@ -23,7 +23,7 @@ services:
       - yayornay-data:/app/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:15730/api/health"]
       interval: 30s
       timeout: 5s
       retries: 3

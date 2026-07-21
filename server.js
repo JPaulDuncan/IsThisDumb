@@ -9,13 +9,17 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize, extname } from "node:path";
 import { research, describeProvider } from "./lib/research.js";
+import { initSettings, settingsView, saveSettings } from "./lib/settings.js";
+import { webSearch } from "./lib/tools.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 loadDotEnv(join(__dirname, ".env"));
+await initSettings(); // saved Settings-screen values override the environment
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 15730;
 const PUBLIC_DIR = join(__dirname, "public");
-const REPORTS_DIR = join(__dirname, "data", "reports");
+const DATA_DIR = process.env.YAYORNAY_DATA_DIR || join(__dirname, "data");
+const REPORTS_DIR = join(DATA_DIR, "reports");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -37,6 +41,28 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/api/research") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "Use POST." });
       return await handleResearch(req, res);
+    }
+
+    if (url.pathname === "/api/settings") {
+      if (req.method === "GET") {
+        return sendJson(res, 200, { port: PORT, settings: settingsView() });
+      }
+      if (req.method === "POST") {
+        try {
+          const body = await readBody(req);
+          const settings = await saveSettings(body);
+          return sendJson(res, 200, { ok: true, settings, engine: describeProvider() });
+        } catch (err) {
+          return sendJson(res, err.status || 500, { error: err.message });
+        }
+      }
+      return sendJson(res, 405, { error: "Use GET or POST." });
+    }
+
+    if (url.pathname === "/api/settings/test") {
+      if (req.method !== "POST") return sendJson(res, 405, { error: "Use POST." });
+      const body = await readBody(req).catch(() => ({}));
+      return sendJson(res, 200, await testConnection(String(body.target || "")));
     }
 
     if (url.pathname === "/api/recent") {
@@ -75,11 +101,17 @@ const server = createServer(async (req, res) => {
 // deadline, and a 24h cache keyed on the normalized idea (LLM calls are the
 // expensive part — identical ideas shouldn't pay twice).
 
-const RESEARCH_TIMEOUT_MS = 4 * 60_000;
-const RATE_WINDOW_MS = 10 * 60_000;
-const RATE_MAX_RUNS = 6; // per IP per window
-const MAX_CONCURRENT = 2;
-const CACHE_TTL_MS = 24 * 60 * 60_000;
+// Guardrails read the environment at call time so the Settings screen can
+// change them without a restart. Defaults mirror lib/settings.js SETTING_DEFS.
+function cfgInt(key, def, min = 0) {
+  const n = Number(process.env[key]);
+  return Number.isFinite(n) && n >= min ? n : def;
+}
+const researchTimeoutMs = () => cfgInt("YAYORNAY_TIMEOUT_SEC", 240, 30) * 1000;
+const rateWindowMs = () => cfgInt("YAYORNAY_RATE_WINDOW_MIN", 10, 1) * 60_000;
+const rateMaxRuns = () => cfgInt("YAYORNAY_RATE_MAX", 6, 1);
+const maxConcurrent = () => cfgInt("YAYORNAY_MAX_CONCURRENT", 2, 1);
+const cacheTtlMs = () => cfgInt("YAYORNAY_CACHE_TTL_HOURS", 24, 0) * 60 * 60_000;
 const CACHE_MAX_ENTRIES = 200;
 
 const rateLog = new Map(); // ip -> [timestamps]
@@ -108,7 +140,7 @@ async function handleResearch(req, res) {
         error: "The gravedigger needs a breather — try again in a few minutes.",
       });
     }
-    if (runningResearch >= MAX_CONCURRENT) {
+    if (runningResearch >= maxConcurrent()) {
       return sendJson(res, 503, {
         error: "All shovels are in use right now — try again shortly.",
       });
@@ -136,7 +168,7 @@ async function handleResearch(req, res) {
   req.on("close", () => clientGone.abort());
   const signal = AbortSignal.any([
     clientGone.signal,
-    AbortSignal.timeout(RESEARCH_TIMEOUT_MS),
+    AbortSignal.timeout(researchTimeoutMs()),
   ]);
 
   runningResearch++;
@@ -153,13 +185,58 @@ async function handleResearch(req, res) {
     if (clientGone.signal.aborted) return; // client hung up; nothing to say
     const msg =
       signal.aborted && !clientGone.signal.aborted
-        ? "Research timed out after 4 minutes. Try a more specific pitch."
+        ? `Research timed out after ${Math.round(researchTimeoutMs() / 60000)} minutes. Try a more specific pitch.`
         : `Research failed: ${err.message}`;
     console.error("Research failed:", err.message);
     sse("error", { error: msg });
   } finally {
     runningResearch--;
     res.end();
+  }
+}
+
+// ── Settings connection tests ────────────────────────────────────────────────
+// Cheap live checks so the Settings screen can verify credentials/endpoints
+// without burning a full research run.
+
+async function testConnection(target) {
+  try {
+    if (target === "anthropic") {
+      const key = process.env.ANTHROPIC_API_KEY;
+      if (!key) return { ok: false, detail: "No API key configured — save one first." };
+      const base = (process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/$/, "");
+      const res = await fetch(`${base}/v1/models?limit=1`, {
+        signal: AbortSignal.timeout(10_000),
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+      });
+      if (res.status === 401) return { ok: false, detail: "Key rejected (401)." };
+      if (!res.ok) return { ok: false, detail: `API answered HTTP ${res.status}.` };
+      return { ok: true, detail: "Key accepted — Claude is reachable." };
+    }
+    if (target === "ollama") {
+      const host = (process.env.OLLAMA_HOST || "http://localhost:11434").replace(/\/$/, "");
+      const res = await fetch(`${host}/api/tags`, { signal: AbortSignal.timeout(8_000) });
+      if (!res.ok) return { ok: false, detail: `Ollama answered HTTP ${res.status}.` };
+      const data = await res.json().catch(() => ({}));
+      const model = process.env.OLLAMA_MODEL || "llama3.1";
+      const names = (data.models || []).map((m) => m.name || "");
+      const found = names.some((n) => n === model || n.startsWith(`${model}:`));
+      return {
+        ok: true,
+        detail: found
+          ? `Ollama reachable — model "${model}" is installed.`
+          : `Ollama reachable, but "${model}" isn't pulled yet (ollama pull ${model}).`,
+      };
+    }
+    if (target === "search") {
+      const results = await webSearch("startup shutdown history");
+      return results.length
+        ? { ok: true, detail: `Search chain working — ${results.length} results.` }
+        : { ok: false, detail: "Search chain returned no results." };
+    }
+    return { ok: false, detail: `Unknown test target "${target}".` };
+  } catch (err) {
+    return { ok: false, detail: err.message };
   }
 }
 
@@ -171,8 +248,8 @@ function clientIp(req) {
 
 function rateLimitAllow(ip) {
   const now = Date.now();
-  const log = (rateLog.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS);
-  if (log.length >= RATE_MAX_RUNS) {
+  const log = (rateLog.get(ip) || []).filter((t) => now - t < rateWindowMs());
+  if (log.length >= rateMaxRuns()) {
     rateLog.set(ip, log);
     return false;
   }
@@ -241,9 +318,11 @@ async function loadReport(id) {
 }
 
 function cacheGet(key) {
+  const ttl = cacheTtlMs();
+  if (ttl === 0) return null; // caching disabled from Settings
   const hit = reportCache.get(key);
   if (!hit) return null;
-  if (Date.now() - hit.at > CACHE_TTL_MS) {
+  if (Date.now() - hit.at > ttl) {
     reportCache.delete(key);
     return null;
   }

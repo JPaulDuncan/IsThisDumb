@@ -18,16 +18,20 @@ const STATUS_LABEL = {
 
 const PROGRESS_ICON = { stage: "🕯️", search: "🔎", fetch: "📜" };
 
-// Show which engine is running.
-fetch("/api/health")
-  .then((r) => r.json())
-  .then(({ engine }) => {
-    if (!engine) return;
-    engineEl.textContent = engine.label;
-    engineEl.classList.add(engine.web ? "live" : "mock");
-    footEngine.textContent = `powered by ${engine.label} · ${engine.model}`;
-  })
-  .catch(() => {});
+// Show which engine is running (re-called after settings changes).
+function applyEngineBadge(engine) {
+  if (!engine) return;
+  engineEl.textContent = engine.label;
+  engineEl.className = `engine ${engine.web ? "live" : "mock"}`;
+  footEngine.textContent = `powered by ${engine.label} · ${engine.model}`;
+}
+function refreshEngineBadge() {
+  fetch("/api/health")
+    .then((r) => r.json())
+    .then(({ engine }) => applyEngineBadge(engine))
+    .catch(() => {});
+}
+refreshEngineBadge();
 
 // Example chips fill the box.
 document.querySelectorAll(".chip").forEach((chip) => {
@@ -412,6 +416,119 @@ async function loadRecent() {
   }
 }
 
+// ── Settings screen ───────────────────────────────────────────────────────
+// Everything the server reads from the environment is editable here; values
+// persist server-side (data/settings.json) and apply immediately — no restart.
+
+const settingsOverlay = document.getElementById("settings-overlay");
+const settingsForm = document.getElementById("settings-form");
+const settingsStatus = document.getElementById("settings-status");
+
+document.getElementById("open-settings").addEventListener("click", openSettings);
+document.getElementById("close-settings").addEventListener("click", closeSettings);
+settingsOverlay.addEventListener("click", (e) => {
+  if (e.target === settingsOverlay) closeSettings();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !settingsOverlay.hidden) closeSettings();
+});
+
+function closeSettings() {
+  settingsOverlay.hidden = true;
+}
+
+function setSettingsStatus(text, ok) {
+  settingsStatus.textContent = text;
+  settingsStatus.className = ok === undefined ? "" : ok ? "status-ok" : "status-bad";
+}
+
+async function openSettings() {
+  settingsOverlay.hidden = false;
+  setSettingsStatus("Loading…");
+  try {
+    const res = await fetch("/api/settings");
+    const { port, settings } = await res.json();
+    for (const input of settingsForm.querySelectorAll("[data-key]")) {
+      const s = settings[input.dataset.key];
+      if (!s) continue;
+      if (input.hasAttribute("data-secret")) {
+        input.value = "";
+        if (s.set) input.placeholder = "•••••••• saved — leave blank to keep";
+      } else {
+        input.value = s.value ?? "";
+      }
+    }
+    settingsForm.querySelectorAll("[data-clear]").forEach((c) => (c.checked = false));
+    document.getElementById("port-display").textContent = String(port);
+    setSettingsStatus("");
+  } catch {
+    setSettingsStatus("Could not load settings.", false);
+  }
+}
+
+function collectSettingsPatch() {
+  const patch = {};
+  for (const input of settingsForm.querySelectorAll("[data-key]")) {
+    const key = input.dataset.key;
+    const value = input.value.trim();
+    if (input.hasAttribute("data-secret")) {
+      if (value) patch[key] = value; // typed a new secret
+    } else {
+      patch[key] = value; // "" clears the override → env/default applies
+    }
+  }
+  for (const box of settingsForm.querySelectorAll("[data-clear]")) {
+    if (box.checked) patch[box.dataset.clear] = null; // explicit secret clear
+  }
+  return patch;
+}
+
+async function saveSettingsForm() {
+  const res = await fetch("/api/settings", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(collectSettingsPatch()),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Save failed (${res.status})`);
+  applyEngineBadge(data.engine);
+  return data;
+}
+
+settingsForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setSettingsStatus("Saving…");
+  try {
+    await saveSettingsForm();
+    setSettingsStatus("Saved ✓ — changes apply immediately.", true);
+  } catch (err) {
+    setSettingsStatus(err.message, false);
+  }
+});
+
+// "save & test" buttons: persist the current form, then live-check the target.
+settingsForm.querySelectorAll(".test-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const target = btn.dataset.test;
+    btn.disabled = true;
+    setSettingsStatus(`Testing ${target}…`);
+    try {
+      await saveSettingsForm();
+      const res = await fetch("/api/settings/test", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ target }),
+      });
+      const { ok, detail } = await res.json();
+      setSettingsStatus(detail, ok);
+    } catch (err) {
+      setSettingsStatus(err.message, false);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+});
+
 {
   const permalink = location.pathname.match(/^\/r\/([A-Za-z0-9_-]{4,24})$/);
   if (permalink) {
@@ -426,4 +543,6 @@ async function loadRecent() {
     }
     loadRecent();
   }
+  // Deep-link straight to settings: /#settings
+  if (location.hash === "#settings") openSettings();
 }

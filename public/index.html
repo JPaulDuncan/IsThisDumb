@@ -14,6 +14,8 @@
   <body>
     <div class="fog" aria-hidden="true"></div>
 
+    <button id="open-settings" class="gear" title="Settings" aria-label="Open settings">⚙️</button>
+
     <main class="wrap">
       <header class="hero">
         <h1><span class="stone">🪦</span> YayOrNay</h1>
@@ -99,6 +101,149 @@
         <a href="https://github.com" class="foot-link" hidden></a>
       </footer>
     </main>
+
+    <div id="settings-overlay" class="settings-overlay" hidden>
+      <div class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="settings-head">
+          <h2 id="settings-title">⚙️ Settings</h2>
+          <button type="button" id="close-settings" class="settings-close" aria-label="Close settings">✕</button>
+        </div>
+
+        <form id="settings-form" autocomplete="off">
+          <fieldset>
+            <legend>Engine</legend>
+            <div class="field">
+              <span>Provider</span>
+              <select data-key="YAYORNAY_PROVIDER">
+                <option value="auto">auto — pick the best available</option>
+                <option value="anthropic">anthropic — Claude + live web search</option>
+                <option value="ollama">ollama — local model + web tools</option>
+                <option value="mock">mock — sample data, no LLM</option>
+              </select>
+              <small>auto = Claude if a key is saved, else Ollama, else mock.</small>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Frontier — Anthropic Claude
+              <button type="button" class="test-btn" data-test="anthropic">save &amp; test</button>
+            </legend>
+            <div class="field">
+              <span>API key</span>
+              <input type="password" data-key="ANTHROPIC_API_KEY" data-secret placeholder="sk-ant-…" />
+              <label class="clear-row"><input type="checkbox" data-clear="ANTHROPIC_API_KEY" /> clear the saved key</label>
+            </div>
+            <div class="field">
+              <span>Model</span>
+              <input data-key="ANTHROPIC_MODEL" placeholder="claude-opus-4-8" />
+            </div>
+            <div class="field">
+              <span>API base URL</span>
+              <input data-key="ANTHROPIC_BASE_URL" placeholder="https://api.anthropic.com" />
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Local — Ollama
+              <button type="button" class="test-btn" data-test="ollama">save &amp; test</button>
+            </legend>
+            <div class="field">
+              <span>Host</span>
+              <input data-key="OLLAMA_HOST" placeholder="http://localhost:11434" />
+            </div>
+            <div class="field">
+              <span>Model</span>
+              <input data-key="OLLAMA_MODEL" placeholder="llama3.1" />
+            </div>
+            <div class="field">
+              <span>Context window (num_ctx)</span>
+              <input type="number" data-key="OLLAMA_NUM_CTX" min="1024" max="1048576" step="1024" />
+              <small>16384 recommended — Ollama's 2–4K default drops research evidence.</small>
+            </div>
+            <div class="field">
+              <span>Web research tools</span>
+              <select data-key="YAYORNAY_LOCAL_TOOLS">
+                <option value="on">on — web_search + web_fetch (recommended)</option>
+                <option value="off">off — fully offline reasoning</option>
+              </select>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Search backends
+              <button type="button" class="test-btn" data-test="search">save &amp; test</button>
+            </legend>
+            <div class="field">
+              <span>Brave Search API key</span>
+              <input type="password" data-key="BRAVE_API_KEY" data-secret placeholder="optional — most reliable backend" />
+              <label class="clear-row"><input type="checkbox" data-clear="BRAVE_API_KEY" /> clear the saved key</label>
+            </div>
+            <div class="field">
+              <span>SearXNG instance URL</span>
+              <input data-key="SEARXNG_URL" placeholder="optional — https://searx.example.com" />
+              <small>Chain: Brave → DuckDuckGo HTML → DuckDuckGo Lite → SearXNG.</small>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Research budgets (local tool loop)</legend>
+            <div class="field-row">
+              <div class="field">
+                <span>Max tool rounds</span>
+                <input type="number" data-key="YAYORNAY_TOOL_ROUNDS" min="1" max="32" />
+              </div>
+              <div class="field">
+                <span>Max tool calls</span>
+                <input type="number" data-key="YAYORNAY_TOOL_CALLS" min="1" max="64" />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Guardrails</legend>
+            <div class="field-row">
+              <div class="field">
+                <span>Runs per IP</span>
+                <input type="number" data-key="YAYORNAY_RATE_MAX" min="1" max="1000" />
+              </div>
+              <div class="field">
+                <span>…per window (min)</span>
+                <input type="number" data-key="YAYORNAY_RATE_WINDOW_MIN" min="1" max="1440" />
+              </div>
+              <div class="field">
+                <span>Concurrent runs</span>
+                <input type="number" data-key="YAYORNAY_MAX_CONCURRENT" min="1" max="64" />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <span>Run timeout (sec)</span>
+                <input type="number" data-key="YAYORNAY_TIMEOUT_SEC" min="30" max="3600" />
+              </div>
+              <div class="field">
+                <span>Cache TTL (hours)</span>
+                <input type="number" data-key="YAYORNAY_CACHE_TTL_HOURS" min="0" max="8760" />
+                <small>0 disables the cache.</small>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Server</legend>
+            <div class="field">
+              <span>Port</span>
+              <code id="port-display">15730</code>
+              <small>Set via the PORT environment variable / compose — requires a restart.</small>
+            </div>
+          </fieldset>
+
+          <div class="settings-actions">
+            <span id="settings-status" role="status"></span>
+            <button type="submit" id="save-settings">Save settings</button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <script src="/app.js"></script>
   </body>

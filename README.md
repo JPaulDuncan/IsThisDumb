@@ -32,13 +32,35 @@ Requires **Node.js 20+**. No dependencies to install.
 git clone <this-repo>
 cd yayornay
 cp .env.example .env      # optional — add a key for real research
-npm start                 # → http://localhost:3000
+npm start                 # → http://localhost:15730
 ```
 
-Open http://localhost:3000, type an idea, and hit **Exhume the graveyard**.
+Open http://localhost:15730, type an idea, and hit **Exhume the graveyard**.
 
 Without a `.env`, YayOrNay boots in **mock mode** so you can see the whole
-experience immediately. To get real research, configure one of the engines below.
+experience immediately. To get real research, configure an engine — either in
+`.env` or **straight from the site**.
+
+## ⚙️ The Settings screen
+
+Click the gear (top-right) to configure **everything in the browser** — no
+file editing, no restart:
+
+- **Engine** — auto / Claude / local Ollama / mock
+- **Credentials & endpoints** — Anthropic API key + model + base URL, Ollama
+  host + model + context window, Brave key, SearXNG URL
+- **Research tools & budgets** — web tools on/off, max tool rounds/calls
+- **Guardrails** — rate limit, concurrency, run timeout, cache TTL
+
+Each provider section has a **save & test** button that live-checks the
+credentials/endpoint (Claude key, Ollama reachability + model presence, the
+search fallback chain). Values persist in `data/settings.json` and **override
+the environment**; clearing a field falls back to `.env`/defaults. Secrets are
+write-only — the API reports only *whether* a key is saved, never the key.
+
+> The settings endpoints have no authentication — YayOrNay is built for
+> local/self-hosting. If you expose it beyond localhost, put it behind a
+> reverse proxy with auth.
 
 ---
 
@@ -154,7 +176,7 @@ HTML.
 | Variable             | Default                   | Purpose                                        |
 | -------------------- | ------------------------- | ---------------------------------------------- |
 | `YAYORNAY_PROVIDER`  | `auto`                    | `auto` \| `anthropic` \| `ollama` \| `mock`    |
-| `PORT`               | `3000`                    | HTTP port                                      |
+| `PORT`               | `15730`                    | HTTP port                                      |
 | `ANTHROPIC_API_KEY`  | —                         | Enables the Claude engine                      |
 | `ANTHROPIC_MODEL`    | `claude-opus-4-8`         | Model id                                       |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | API base URL override                        |
@@ -164,12 +186,23 @@ HTML.
 | `YAYORNAY_LOCAL_TOOLS` | `on`                    | `off` = keep the local model fully offline     |
 | `BRAVE_API_KEY`      | —                         | Prefer Brave Search API for local web_search   |
 | `SEARXNG_URL`        | —                         | SearXNG instance as a search fallback          |
+| `YAYORNAY_TOOL_ROUNDS` | `8`                     | Local loop: max model turns with tool calls    |
+| `YAYORNAY_TOOL_CALLS` | `12`                     | Local loop: max tool executions per run        |
+| `YAYORNAY_RATE_MAX`  | `6`                       | Research runs allowed per IP per window        |
+| `YAYORNAY_RATE_WINDOW_MIN` | `10`                | Rate-limit window (minutes)                    |
+| `YAYORNAY_MAX_CONCURRENT` | `2`                  | Concurrent LLM research runs                   |
+| `YAYORNAY_TIMEOUT_SEC` | `240`                   | Hard deadline per research run (seconds)       |
+| `YAYORNAY_CACHE_TTL_HOURS` | `24`                | Idea-cache lifetime (`0` disables)             |
+| `YAYORNAY_DATA_DIR`  | `./data`                  | Where reports + settings.json persist          |
+
+Everything except `PORT` and `YAYORNAY_DATA_DIR` is also editable live from
+the ⚙️ Settings screen, which takes precedence over the environment.
 
 ## Run in Docker
 
 ```bash
 cp .env.example .env      # optional — add a key for real research
-docker compose up --build # → http://localhost:3000
+docker compose up --build # → http://localhost:15730
 ```
 
 Reports persist in the `yayornay-data` volume. `docker-compose.yml` also
@@ -185,7 +218,7 @@ Plain Docker works too:
 
 ```bash
 docker build -t yayornay .
-docker run -p 3000:3000 --env-file .env -v yayornay-data:/app/data yayornay
+docker run -p 15730:15730 --env-file .env -v yayornay-data:/app/data yayornay
 ```
 
 ## Receipts, progress, and guardrails
