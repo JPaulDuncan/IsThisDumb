@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DejaView — the startup graveyard for your idea</title>
+    <meta
+      name="description"
+      content="Pitch an idea. DejaView exhumes the companies that tried it before — when they lived, when they died, and who survived."
+    />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪦</text></svg>" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="fog" aria-hidden="true"></div>
+
+    <main class="wrap">
+      <header class="hero">
+        <h1><span class="stone">🪦</span> DejaView</h1>
+        <p class="tagline">
+          Every &ldquo;new&rdquo; idea has three dead startups behind it.
+          Pitch yours &mdash; meet the ghosts.
+        </p>
+      </header>
+
+      <form id="idea-form" class="pitch" autocomplete="off">
+        <label for="idea" class="sr-only">Describe your idea</label>
+        <textarea
+          id="idea"
+          name="idea"
+          rows="3"
+          maxlength="2000"
+          placeholder="e.g. an app that delivers groceries in under 15 minutes from local dark stores"
+          required
+        ></textarea>
+        <div class="pitch-row">
+          <span id="engine" class="engine" title="Which brain is doing the digging"></span>
+          <button type="submit" id="dig">
+            <span class="dig-label">Exhume the graveyard</span>
+            <span class="dig-spinner" aria-hidden="true"></span>
+          </button>
+        </div>
+      </form>
+
+      <p class="examples">
+        Try:
+        <button type="button" class="chip" data-idea="A subscription box for artisanal hot sauces">hot sauce subscription box</button>
+        <button type="button" class="chip" data-idea="Short-form video app where every clip is exactly 6 seconds">6-second video app</button>
+        <button type="button" class="chip" data-idea="AI that automatically replies to all your emails">auto-reply-to-all-email AI</button>
+      </p>
+
+      <section id="status" class="status" hidden></section>
+
+      <section id="results" class="results" hidden>
+        <div class="verdict-card">
+          <div class="score">
+            <div class="meter" id="meter">
+              <div class="meter-fill" id="meter-fill"></div>
+            </div>
+            <div class="score-num"><span id="score-num">0</span><small>/100</small></div>
+            <div class="score-label">graveyard density</div>
+          </div>
+          <div class="verdict-text">
+            <h2 id="idea-summary"></h2>
+            <p id="verdict"></p>
+          </div>
+        </div>
+
+        <h3 class="section-title" id="grave-count"></h3>
+        <div id="graves" class="graveyard"></div>
+
+        <div id="takeaways-wrap" class="takeaways" hidden>
+          <h3 class="section-title">What the ghosts want you to know</h3>
+          <ul id="takeaways"></ul>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <span id="foot-engine"></span>
+        <a href="https://github.com" class="foot-link" hidden></a>
+      </footer>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

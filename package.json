@@ -1,0 +1,25 @@
+{
+  "name": "dejaview",
+  "version": "1.0.0",
+  "description": "Pitch an idea; DejaView exhumes the startup graveyard of everyone who tried it before — when they lived, when they died, and who survived.",
+  "type": "module",
+  "bin": {
+    "dejaview": "server.js"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "startups",
+    "research",
+    "llm",
+    "claude",
+    "ollama",
+    "graveyard"
+  ],
+  "license": "MIT"
+}
