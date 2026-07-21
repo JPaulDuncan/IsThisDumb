@@ -3,8 +3,9 @@
 // Serves the static UI and a JSON research endpoint.
 
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdir, writeFile, readdir, unlink } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize, extname } from "node:path";
 import { research, describeProvider } from "./lib/research.js";
@@ -14,6 +15,7 @@ loadDotEnv(join(__dirname, ".env"));
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = join(__dirname, "public");
+const REPORTS_DIR = join(__dirname, "data", "reports");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -37,7 +39,22 @@ const server = createServer(async (req, res) => {
       return await handleResearch(req, res);
     }
 
+    if (url.pathname === "/api/recent") {
+      return sendJson(res, 200, { reports: reportIndex.slice(0, 12) });
+    }
+
+    const reportMatch = url.pathname.match(/^\/api\/report\/([A-Za-z0-9_-]{4,24})$/);
+    if (reportMatch) {
+      const record = await loadReport(reportMatch[1]);
+      if (!record) return sendJson(res, 404, { error: "No such report." });
+      return sendJson(res, 200, record);
+    }
+
     if (req.method === "GET" || req.method === "HEAD") {
+      // Permalink pages are the SPA — the client reads the id from the path.
+      if (/^\/r\/[A-Za-z0-9_-]{4,24}$/.test(url.pathname)) {
+        return await serveStatic("/index.html", res);
+      }
       return await serveStatic(url.pathname, res);
     }
 
@@ -128,6 +145,8 @@ async function handleResearch(req, res) {
       signal,
       onProgress: (ev) => sse("progress", ev),
     });
+    const id = await saveReport(idea, report);
+    if (id) report._meta.report_id = id;
     cacheSet(cacheKey, report);
     sse("report", report);
   } catch (err) {
@@ -161,6 +180,64 @@ function rateLimitAllow(ip) {
   rateLog.set(ip, log);
   if (rateLog.size > 5000) rateLog.clear(); // crude memory bound; fine for this scale
   return true;
+}
+
+// ── Permalink store ──────────────────────────────────────────────────────────
+// Every completed report is written to data/reports/<id>.json and gets a
+// stable /r/<id> permalink. reportIndex (newest first) powers /api/recent.
+
+const REPORTS_MAX_FILES = 500;
+let reportIndex = []; // [{id, idea_summary, graveyard_score, created_at}]
+
+async function initReportStore() {
+  await mkdir(REPORTS_DIR, { recursive: true });
+  const entries = [];
+  for (const file of await readdir(REPORTS_DIR)) {
+    if (!file.endsWith(".json")) continue;
+    try {
+      const record = JSON.parse(await readFile(join(REPORTS_DIR, file), "utf8"));
+      entries.push({
+        id: record.id,
+        idea_summary: record.report?.idea_summary || record.idea || "",
+        graveyard_score: record.report?.graveyard_score ?? null,
+        created_at: record.created_at,
+      });
+    } catch {
+      /* skip corrupt files */
+    }
+  }
+  entries.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  reportIndex = entries;
+}
+
+async function saveReport(idea, report) {
+  try {
+    const id = randomBytes(6).toString("base64url");
+    const record = { id, idea, created_at: new Date().toISOString(), report };
+    await writeFile(join(REPORTS_DIR, `${id}.json`), JSON.stringify(record));
+    reportIndex.unshift({
+      id,
+      idea_summary: report.idea_summary || idea,
+      graveyard_score: report.graveyard_score ?? null,
+      created_at: record.created_at,
+    });
+    while (reportIndex.length > REPORTS_MAX_FILES) {
+      const evicted = reportIndex.pop();
+      unlink(join(REPORTS_DIR, `${evicted.id}.json`)).catch(() => {});
+    }
+    return id;
+  } catch (err) {
+    console.warn("Could not persist report:", err.message);
+    return null; // permalinks are a bonus, never a blocker
+  }
+}
+
+async function loadReport(id) {
+  try {
+    return JSON.parse(await readFile(join(REPORTS_DIR, `${id}.json`), "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 function cacheGet(key) {
@@ -245,6 +322,10 @@ function loadDotEnv(path) {
     console.warn("Could not read .env:", err.message);
   }
 }
+
+await initReportStore().catch((err) =>
+  console.warn("Report store unavailable:", err.message)
+);
 
 server.listen(PORT, () => {
   const engine = describeProvider();

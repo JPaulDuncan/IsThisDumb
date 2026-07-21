@@ -11,7 +11,7 @@
 
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
-import { parseDuckDuckGoHtml, htmlToText } from "../lib/tools.js";
+import { parseDuckDuckGoHtml, parseDdgLiteHtml, htmlToText } from "../lib/tools.js";
 
 let passed = 0;
 function ok(name) {
@@ -47,6 +47,23 @@ function ok(name) {
     "a & b\nc"
   );
   ok("htmlToText strips tags/scripts and decodes entities");
+
+  // DDG *Lite* uses table markup and single-quoted classes.
+  const liteFixture = `
+    <tr>
+      <td><a rel='nofollow' href='https://example.com/gorillas' class='result-link'>Gorillas shuts down</a></td>
+    </tr>
+    <tr><td class='result-snippet'>Getir acquired Gorillas in 2022.</td></tr>
+    <tr>
+      <td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fgetir" class="result-link">Getir exits</a></td>
+    </tr>
+    <tr><td class="result-snippet">Getir left US and European markets.</td></tr>`;
+  const lite = parseDdgLiteHtml(liteFixture);
+  assert.equal(lite.length, 2);
+  assert.equal(lite[0].url, "https://example.com/gorillas");
+  assert.match(lite[0].snippet, /2022/);
+  assert.equal(lite[1].url, "https://example.org/getir");
+  ok("parseDdgLiteHtml handles lite markup (both quote styles, redirects)");
 }
 
 // ── Fake servers for the loop tests ─────────────────────────────────────────
@@ -74,6 +91,7 @@ const REPORT = {
     },
   ],
   takeaways: ["Timing beats being first."],
+  why_now: "Gig-labor marketplaces changed the cost structure.",
 };
 
 function startServer(handler) {
@@ -190,6 +208,9 @@ function send(res, status, obj) {
   // Source normalization: junk and dupes dropped, only clean https kept.
   assert.deepEqual(report.predecessors[0].sources, ["https://example.com/webvan"]);
   ok("sources are normalized to unique http(s) URLs");
+
+  assert.equal(report.why_now, "Gig-labor marketplaces changed the cost structure.");
+  ok("why_now survives normalization");
 
   ollamaSrv.close();
   pageSrv.close();

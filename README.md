@@ -162,6 +162,15 @@ HTML.
 | `OLLAMA_MODEL`       | `llama3.1`                | Local model tag (tool-capable recommended)     |
 | `OLLAMA_NUM_CTX`     | `16384`                   | Context window for the local research loop     |
 | `DEJAVIEW_LOCAL_TOOLS` | `on`                    | `off` = keep the local model fully offline     |
+| `BRAVE_API_KEY`      | —                         | Prefer Brave Search API for local web_search   |
+| `SEARXNG_URL`        | —                         | SearXNG instance as a search fallback          |
+
+## Run in Docker
+
+```bash
+docker build -t dejaview .
+docker run -p 3000:3000 --env-file .env -v dejaview-data:/app/data dejaview
+```
 
 ## Receipts, progress, and guardrails
 
@@ -180,10 +189,27 @@ HTML.
   tune with `OLLAMA_NUM_CTX`.
 - **Deep links** — `/?idea=your+pitch` prefills the box; add `&dig=1` to
   auto-run it.
+- **Permalinks & history** — every completed report is saved to `data/reports/`
+  and gets a stable `/r/<id>` link (shown with a copy button on the verdict
+  card; the address bar updates automatically). The landing page lists the
+  most recently exhumed ideas. The store survives restarts and self-prunes
+  past 500 reports.
+- **Timeline of attempts** — predecessors with known founding years render as
+  lifespan bars on a shared axis, so the *waves* of attempts (dot-com wave,
+  ZIRP wave) are visible at a glance.
+- **"Why now might be different"** — the report includes the question founders
+  actually care about: what has materially changed since those attempts died —
+  honest emptiness allowed when nothing has.
+- **Search resilience** — local `web_search` runs through a fallback chain:
+  Brave API (if `BRAVE_API_KEY`) → DuckDuckGo HTML → DuckDuckGo Lite →
+  SearXNG (if `SEARXNG_URL`). First backend with results wins.
 
 ## API
 
 - `GET /api/health` → `{ ok, engine: { provider, label, model, web } }`
+- `GET /api/report/:id` → a stored report record `{ id, idea, created_at, report }`
+- `GET /api/recent` → `{ reports: [{ id, idea_summary, graveyard_score, created_at }] }`
+- `GET /r/:id` → the app, pre-loaded with that report
 - `POST /api/research` with `{ "idea": "…" }` → an SSE stream:
   ```
   event: progress   data: {"type":"stage"|"search"|"fetch","text":"…"}

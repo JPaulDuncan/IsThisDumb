@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax check
+        run: |
+          node --check server.js
+          node --check lib/research.js
+          node --check lib/tools.js
+          node --check public/app.js
+      - name: Unit + integration tests
+        run: npm test
+      - name: Server smoke test (mock SSE)
+        run: |
+          DEJAVIEW_PROVIDER=mock DEJAVIEW_MOCK_FAST=1 PORT=3199 node server.js &
+          sleep 1
+          curl -sf http://localhost:3199/api/health | grep -q '"ok":true'
+          curl -sfN -X POST http://localhost:3199/api/research \
+            -H 'content-type: application/json' \
+            -d '{"idea":"ci smoke test idea"}' | grep -q "event: report"

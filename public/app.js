@@ -166,6 +166,18 @@ function render(data) {
   gy.innerHTML = "";
   graves.forEach((g, idx) => gy.appendChild(graveCard(g, idx)));
 
+  // Timeline of attempts
+  renderTimeline(graves);
+
+  // Why now might be different
+  const whyWrap = document.getElementById("why-now-wrap");
+  if (data.why_now) {
+    document.getElementById("why-now").textContent = data.why_now;
+    whyWrap.hidden = false;
+  } else {
+    whyWrap.hidden = true;
+  }
+
   // Takeaways
   const takeaways = data.takeaways || [];
   const wrap = document.getElementById("takeaways-wrap");
@@ -182,8 +194,90 @@ function render(data) {
     wrap.hidden = true;
   }
 
+  // Permalink
+  const reportId = data._meta?.report_id;
+  const shareRow = document.getElementById("share-row");
+  if (reportId) {
+    const path = `/r/${reportId}`;
+    if (location.pathname !== path) history.replaceState(null, "", path);
+    const link = document.getElementById("permalink");
+    link.href = path;
+    shareRow.hidden = false;
+  } else {
+    shareRow.hidden = true;
+  }
+
   resultsEl.hidden = false;
   resultsEl.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ── Timeline of attempts ──────────────────────────────────────────────────
+// A horizontal lifespan bar per predecessor — shows the *waves* of attempts
+// (dot-com wave vs ZIRP wave) at a glance. Needs founded years to plot.
+
+function renderTimeline(graves) {
+  const wrap = document.getElementById("timeline-wrap");
+  const tl = document.getElementById("timeline");
+  tl.innerHTML = "";
+
+  const nowYear = new Date().getFullYear();
+  const entries = graves
+    .filter((g) => Number.isFinite(g.founded))
+    .map((g) => ({ ...g, end: Number.isFinite(g.ended) ? g.ended : nowYear }))
+    .sort((a, b) => a.founded - b.founded);
+
+  if (entries.length < 2) {
+    wrap.hidden = true;
+    return;
+  }
+
+  const minY = Math.min(...entries.map((e) => e.founded));
+  const maxY = Math.max(...entries.map((e) => e.end), nowYear);
+  const span = Math.max(maxY - minY, 1);
+  const pct = (year) => ((year - minY) / span) * 100;
+
+  for (const e of entries) {
+    const row = document.createElement("div");
+    row.className = "tl-row";
+
+    const name = document.createElement("span");
+    name.className = "tl-name";
+    name.textContent = e.name;
+
+    const track = document.createElement("div");
+    track.className = "tl-track";
+
+    const bar = document.createElement("div");
+    bar.className = `tl-bar ${e.status}`;
+    const left = pct(e.founded);
+    const width = Math.max(pct(e.end) - left, 2);
+    bar.style.left = `${left}%`;
+    bar.style.width = `${width}%`;
+    bar.title = `${e.name}: ${e.founded}–${e.status === "alive" ? "today" : e.end}`;
+
+    const label = document.createElement("span");
+    label.className = "tl-years";
+    label.textContent =
+      e.status === "alive" ? `${e.founded}→` : `${e.founded}–${e.end}`;
+    bar.appendChild(label);
+
+    track.appendChild(bar);
+    row.appendChild(name);
+    row.appendChild(track);
+    tl.appendChild(row);
+  }
+
+  // Axis: first year, midpoint, last year.
+  const axis = document.createElement("div");
+  axis.className = "tl-axis";
+  const mid = Math.round(minY + span / 2);
+  for (const y of [minY, mid, maxY]) {
+    const s = document.createElement("span");
+    s.textContent = y;
+    axis.appendChild(s);
+  }
+  tl.appendChild(axis);
+  wrap.hidden = false;
 }
 
 function graveCard(g, idx) {
@@ -264,12 +358,72 @@ function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, n));
 }
 
-// Deep-link: /?idea=<text> prefills the pitch; add &dig=1 to auto-run it.
+// Copy-permalink button.
+document.getElementById("copy-link").addEventListener("click", async (e) => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    e.target.textContent = "copied ✓";
+    setTimeout(() => (e.target.textContent = "copy link"), 1600);
+  } catch {
+    /* clipboard unavailable (http, permissions) — the permalink is still visible */
+  }
+});
+
+// ── Boot: permalinks, deep links, recent digs ─────────────────────────────
+
+// Permalink page: /r/<id> loads a stored report instead of digging.
+async function loadPermalink(id) {
+  try {
+    const res = await fetch(`/api/report/${id}`);
+    if (!res.ok) throw new Error("That report has crumbled to dust (not found).");
+    const record = await res.json();
+    ideaEl.value = record.idea || "";
+    const report = record.report || {};
+    report._meta = { ...(report._meta || {}), report_id: record.id };
+    render(report);
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+// Recently exhumed list on the landing page.
+async function loadRecent() {
+  try {
+    const res = await fetch("/api/recent");
+    const { reports } = await res.json();
+    if (!Array.isArray(reports) || reports.length === 0) return;
+    const list = document.getElementById("recent-list");
+    for (const r of reports) {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = `/r/${r.id}`;
+      a.textContent = r.idea_summary || "(untitled idea)";
+      const score = document.createElement("span");
+      score.className = "recent-score";
+      score.textContent =
+        r.graveyard_score == null ? "" : `${r.graveyard_score}/100`;
+      li.appendChild(a);
+      li.appendChild(score);
+      list.appendChild(li);
+    }
+    document.getElementById("recent-wrap").hidden = false;
+  } catch {
+    /* recent list is decorative */
+  }
+}
+
 {
-  const params = new URLSearchParams(location.search);
-  const preIdea = params.get("idea");
-  if (preIdea) {
-    ideaEl.value = preIdea.slice(0, 2000);
-    if (params.get("dig") === "1") form.requestSubmit();
+  const permalink = location.pathname.match(/^\/r\/([A-Za-z0-9_-]{4,24})$/);
+  if (permalink) {
+    loadPermalink(permalink[1]);
+  } else {
+    // Deep-link: /?idea=<text> prefills the pitch; add &dig=1 to auto-run it.
+    const params = new URLSearchParams(location.search);
+    const preIdea = params.get("idea");
+    if (preIdea) {
+      ideaEl.value = preIdea.slice(0, 2000);
+      if (params.get("dig") === "1") form.requestSubmit();
+    }
+    loadRecent();
   }
 }

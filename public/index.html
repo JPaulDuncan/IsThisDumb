@@ -63,16 +63,35 @@
           <div class="verdict-text">
             <h2 id="idea-summary"></h2>
             <p id="verdict"></p>
+            <div class="share-row" id="share-row" hidden>
+              <a id="permalink" class="share-link" href="#">🔗 permalink</a>
+              <button type="button" id="copy-link" class="share-copy">copy link</button>
+            </div>
           </div>
+        </div>
+
+        <div id="timeline-wrap" hidden>
+          <h3 class="section-title">The timeline of attempts</h3>
+          <div id="timeline" class="timeline"></div>
         </div>
 
         <h3 class="section-title" id="grave-count"></h3>
         <div id="graves" class="graveyard"></div>
 
+        <div id="why-now-wrap" class="why-now" hidden>
+          <h3 class="section-title">Why now might be different</h3>
+          <p id="why-now"></p>
+        </div>
+
         <div id="takeaways-wrap" class="takeaways" hidden>
           <h3 class="section-title">What the ghosts want you to know</h3>
           <ul id="takeaways"></ul>
         </div>
+      </section>
+
+      <section id="recent-wrap" class="recent" hidden>
+        <h3 class="section-title">Recently exhumed</h3>
+        <ul id="recent-list"></ul>
       </section>
 
       <footer class="foot">
