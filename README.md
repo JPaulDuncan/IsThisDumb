@@ -59,20 +59,31 @@ ANTHROPIC_MODEL=claude-opus-4-8   # optional
 
 Get a key at <https://console.anthropic.com>.
 
-### 2. Local LLM via Ollama _(private & offline)_
+### 2. Local LLM via Ollama _(private, with the same toolkit)_
 
-Reasons from the model's own training memory — no web access, so treat dates and
-company names as leads to verify, not gospel.
+The local brain gets the **same research tools** as the frontier one:
+`web_search` (keyless, via DuckDuckGo's HTML endpoint) and `web_fetch`
+(page → readable text), implemented client-side in `lib/tools.js` and driven
+through Ollama's tool-calling loop. A llama3.1/qwen2.5-class model will
+actually search the web, read sources, and cite real dates — your idea never
+leaves your machine; only the model's search queries touch the network.
 
 ```bash
 # install from https://ollama.com, then:
-ollama pull llama3.1
+ollama pull llama3.1          # any tool-capable model works
 
 # in .env
 DEJAVIEW_PROVIDER=ollama
 OLLAMA_HOST=http://localhost:11434
 OLLAMA_MODEL=llama3.1
 ```
+
+- Models **without** tool support (Ollama rejects the request) automatically
+  fall back to offline reasoning from training memory.
+- Want it fully offline on purpose? Set `DEJAVIEW_LOCAL_TOOLS=off`.
+- Budgets: max 8 tool rounds / 12 tool executions per run, then the model is
+  forced to emit the report from the evidence it has (a final `format:"json"`
+  pass guarantees parseable output).
 
 ### 3. Mock
 
@@ -90,7 +101,11 @@ browser  ──POST /api/research { idea }──►  server.js
                                         lib/research.js
                              ┌────────────────┼────────────────┐
                           anthropic         ollama            mock
-                       (web-search loop)  (local /api/chat)  (sample)
+                      (server-side       (tool loop w/       (sample)
+                       web_search +       client-side
+                       web_fetch)         lib/tools.js:
+                                          web_search +
+                                          web_fetch)
                              └────────────────┼────────────────┘
                                               ▼
                               normalized JSON graveyard report
@@ -98,6 +113,10 @@ browser  ──POST /api/research { idea }──►  server.js
                           ◄───────────────────┘
                      tombstone cards · lifespans · survivors · lessons
 ```
+
+Both LLM engines see the **same two tools** — search and fetch. Claude's run
+server-side on Anthropic's infra; Ollama's are executed locally by
+`lib/tools.js` inside a bounded agentic loop (search → read → repeat → JSON).
 
 Every backend returns the same JSON contract, so the front-end doesn't care which
 one produced it:
@@ -139,7 +158,8 @@ HTML.
 | `ANTHROPIC_MODEL`    | `claude-opus-4-8`         | Model id                                       |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | API base URL override                        |
 | `OLLAMA_HOST`        | `http://localhost:11434`  | Ollama server                                  |
-| `OLLAMA_MODEL`       | `llama3.1`                | Local model tag                                |
+| `OLLAMA_MODEL`       | `llama3.1`                | Local model tag (tool-capable recommended)     |
+| `DEJAVIEW_LOCAL_TOOLS` | `on`                    | `off` = keep the local model fully offline     |
 
 ## API
 
