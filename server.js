@@ -48,6 +48,27 @@ const server = createServer(async (req, res) => {
   }
 });
 
+// ── Research endpoint: SSE progress + guardrails ─────────────────────────────
+//
+// The response is a Server-Sent-Events stream over the POST:
+//   event: progress  data: {"type":"search","text":"searched: …"}
+//   event: report    data: {…full graveyard report…}
+//   event: error     data: {"error":"…"}
+// Guardrails: per-IP rate limit, global concurrency cap, a 4-minute hard
+// deadline, and a 24h cache keyed on the normalized idea (LLM calls are the
+// expensive part — identical ideas shouldn't pay twice).
+
+const RESEARCH_TIMEOUT_MS = 4 * 60_000;
+const RATE_WINDOW_MS = 10 * 60_000;
+const RATE_MAX_RUNS = 6; // per IP per window
+const MAX_CONCURRENT = 2;
+const CACHE_TTL_MS = 24 * 60 * 60_000;
+const CACHE_MAX_ENTRIES = 200;
+
+const rateLog = new Map(); // ip -> [timestamps]
+const reportCache = new Map(); // normalized idea -> { report, at }
+let runningResearch = 0;
+
 async function handleResearch(req, res) {
   const body = await readBody(req).catch(() => null);
   const idea = body && typeof body.idea === "string" ? body.idea.trim() : "";
@@ -58,16 +79,104 @@ async function handleResearch(req, res) {
     return sendJson(res, 400, { error: "That's a lot — keep the pitch under 2000 characters." });
   }
 
-  const controller = new AbortController();
-  req.on("close", () => controller.abort());
+  const cacheKey = idea.toLowerCase().replace(/\s+/g, " ");
+  const cached = cacheGet(cacheKey);
 
+  // Guardrails apply only to runs that will actually hit an LLM — cached
+  // replays and mock mode (no LLM, costs nothing) are exempt.
+  const isMock = describeProvider().provider === "mock";
+  if (!cached && !isMock) {
+    if (!rateLimitAllow(clientIp(req))) {
+      return sendJson(res, 429, {
+        error: "The gravedigger needs a breather — try again in a few minutes.",
+      });
+    }
+    if (runningResearch >= MAX_CONCURRENT) {
+      return sendJson(res, 503, {
+        error: "All shovels are in use right now — try again shortly.",
+      });
+    }
+  }
+
+  // Switch to SSE.
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  const sse = (event, data) => {
+    if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  if (cached) {
+    sse("progress", { type: "stage", text: "Fresh from the archive (cached result)." });
+    sse("report", { ...cached, _meta: { ...cached._meta, cached: true } });
+    return res.end();
+  }
+
+  const clientGone = new AbortController();
+  req.on("close", () => clientGone.abort());
+  const signal = AbortSignal.any([
+    clientGone.signal,
+    AbortSignal.timeout(RESEARCH_TIMEOUT_MS),
+  ]);
+
+  runningResearch++;
   try {
-    const report = await research(idea, { signal: controller.signal });
-    sendJson(res, 200, report);
+    const report = await research(idea, {
+      signal,
+      onProgress: (ev) => sse("progress", ev),
+    });
+    cacheSet(cacheKey, report);
+    sse("report", report);
   } catch (err) {
-    if (controller.signal.aborted) return; // client hung up
+    if (clientGone.signal.aborted) return; // client hung up; nothing to say
+    const msg =
+      signal.aborted && !clientGone.signal.aborted
+        ? "Research timed out after 4 minutes. Try a more specific pitch."
+        : `Research failed: ${err.message}`;
     console.error("Research failed:", err.message);
-    sendJson(res, 502, { error: `Research failed: ${err.message}` });
+    sse("error", { error: msg });
+  } finally {
+    runningResearch--;
+    res.end();
+  }
+}
+
+function clientIp(req) {
+  const fwd = req.headers["x-forwarded-for"];
+  if (typeof fwd === "string" && fwd.length) return fwd.split(",")[0].trim();
+  return req.socket.remoteAddress || "unknown";
+}
+
+function rateLimitAllow(ip) {
+  const now = Date.now();
+  const log = (rateLog.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (log.length >= RATE_MAX_RUNS) {
+    rateLog.set(ip, log);
+    return false;
+  }
+  log.push(now);
+  rateLog.set(ip, log);
+  if (rateLog.size > 5000) rateLog.clear(); // crude memory bound; fine for this scale
+  return true;
+}
+
+function cacheGet(key) {
+  const hit = reportCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CACHE_TTL_MS) {
+    reportCache.delete(key);
+    return null;
+  }
+  return hit.report;
+}
+
+function cacheSet(key, report) {
+  reportCache.set(key, { report, at: Date.now() });
+  while (reportCache.size > CACHE_MAX_ENTRIES) {
+    reportCache.delete(reportCache.keys().next().value); // oldest insertion
   }
 }
 

@@ -195,6 +195,25 @@ button#dig.loading .dig-spinner { display: block; }
   background: #1e1414;
   color: var(--danger);
 }
+.dig-head { font-weight: 600; color: var(--ink); }
+.dig-log {
+  list-style: none;
+  margin: 12px auto 0;
+  padding: 0;
+  max-width: 560px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--faint);
+  display: grid;
+  gap: 5px;
+}
+.dig-log li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: rise 0.3s both;
+}
+.dig-log li:last-child { color: var(--muted); }
 .status .dots::after {
   content: "";
   animation: dots 1.4s steps(4, end) infinite;
@@ -336,6 +355,27 @@ button#dig.loading .dig-spinner { display: block; }
   gap: 7px;
 }
 .grave-lesson .key { color: var(--status-color); flex: none; }
+
+.grave-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.grave-sources a {
+  font-size: 11.5px;
+  color: var(--faint);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 9px;
+  text-decoration: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s;
+}
+.grave-sources a:hover { color: var(--ink); border-color: var(--accent-dim); }
 
 /* ── takeaways ────────────────────────────────────────── */
 .takeaways ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }

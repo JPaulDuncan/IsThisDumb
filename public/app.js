@@ -16,13 +16,7 @@ const STATUS_LABEL = {
   alive: "still alive",
 };
 
-const DIGGING_LINES = [
-  "Exhuming the graveyard",
-  "Reading the tombstones",
-  "Interviewing the ghosts",
-  "Cross-checking the death certificates",
-  "Following the money to the survivors",
-];
+const PROGRESS_ICON = { stage: "🕯️", search: "🔎", fetch: "📜" };
 
 // Show which engine is running.
 fetch("/api/health")
@@ -43,8 +37,6 @@ document.querySelectorAll(".chip").forEach((chip) => {
   });
 });
 
-let diggingTimer = null;
-
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const idea = ideaEl.value.trim();
@@ -55,14 +47,15 @@ form.addEventListener("submit", async (e) => {
   resultsEl.hidden = true;
 
   try {
-    const res = await fetch("/api/research", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ idea }),
+    let gotReport = false;
+    await streamResearch(idea, {
+      onProgress: (ev) => logProgress(ev),
+      onReport: (data) => {
+        gotReport = true;
+        render(data);
+      },
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-    render(data);
+    if (!gotReport) throw new Error("The stream ended without a report. Try again.");
   } catch (err) {
     showError(err.message);
   } finally {
@@ -70,38 +63,82 @@ form.addEventListener("submit", async (e) => {
   }
 });
 
+// POST /api/research responds with a Server-Sent-Events stream:
+// progress events while the engine digs, then a single report (or error).
+async function streamResearch(idea, handlers) {
+  const res = await fetch("/api/research", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ idea }),
+  });
+
+  const ctype = res.headers.get("content-type") || "";
+  if (!ctype.includes("text/event-stream")) {
+    // Pre-stream rejection (validation, rate limit, busy) arrives as JSON.
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let sep;
+    while ((sep = buf.indexOf("\n\n")) !== -1) {
+      const frame = buf.slice(0, sep);
+      buf = buf.slice(sep + 2);
+      let event = "message";
+      let data = "";
+      for (const line of frame.split("\n")) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).trim();
+      }
+      if (!data) continue;
+      let payload;
+      try {
+        payload = JSON.parse(data);
+      } catch {
+        continue;
+      }
+      if (event === "progress") handlers.onProgress?.(payload);
+      else if (event === "report") handlers.onReport?.(payload);
+      else if (event === "error") throw new Error(payload.error || "Research failed");
+    }
+  }
+}
+
 function setLoading(on) {
   digBtn.classList.toggle("loading", on);
   digBtn.disabled = on;
 }
 
 function showDigging() {
-  let i = 0;
   statusEl.className = "status digging";
   statusEl.hidden = false;
-  const paint = () => {
-    statusEl.innerHTML = `🕯️ <span class="dots">${DIGGING_LINES[i % DIGGING_LINES.length]}</span>`;
-    i++;
-  };
-  paint();
-  clearInterval(diggingTimer);
-  diggingTimer = setInterval(paint, 2600);
+  statusEl.innerHTML = `
+    <div class="dig-head">⛏️ <span class="dots">Exhuming the graveyard</span></div>
+    <ul class="dig-log" id="dig-log"></ul>`;
 }
 
-function stopDigging() {
-  clearInterval(diggingTimer);
-  diggingTimer = null;
+function logProgress(ev) {
+  const log = document.getElementById("dig-log");
+  if (!log) return;
+  const li = document.createElement("li");
+  li.textContent = `${PROGRESS_ICON[ev.type] || "•"} ${ev.text || ""}`;
+  log.appendChild(li);
+  while (log.children.length > 7) log.removeChild(log.firstChild);
 }
 
 function showError(msg) {
-  stopDigging();
   statusEl.className = "status error";
   statusEl.hidden = false;
   statusEl.textContent = `⚰️ ${msg}`;
 }
 
 function render(data) {
-  stopDigging();
   statusEl.hidden = true;
 
   // Verdict card
@@ -171,7 +208,33 @@ function graveCard(g, idx) {
   el.querySelector(".grave-did").textContent = g.what_they_did || "";
   if (g.outcome) el.querySelector(".grave-outcome").textContent = g.outcome;
   if (g.lesson) el.querySelector(".lesson-txt").textContent = g.lesson;
+
+  // Receipts: the server already restricts sources to http(s) URLs; belt and
+  // suspenders here anyway before turning them into anchors.
+  const sources = (g.sources || []).filter((u) => /^https?:\/\//i.test(u));
+  if (sources.length) {
+    const row = document.createElement("div");
+    row.className = "grave-sources";
+    for (const url of sources) {
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = `☍ ${hostname(url)}`;
+      a.title = url;
+      row.appendChild(a);
+    }
+    el.appendChild(row);
+  }
   return el;
+}
+
+function hostname(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "source";
+  }
 }
 
 function formatLifespan(g) {
@@ -199,4 +262,14 @@ function animateNumber(el, target) {
 
 function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, n));
+}
+
+// Deep-link: /?idea=<text> prefills the pitch; add &dig=1 to auto-run it.
+{
+  const params = new URLSearchParams(location.search);
+  const preIdea = params.get("idea");
+  if (preIdea) {
+    ideaEl.value = preIdea.slice(0, 2000);
+    if (params.get("dig") === "1") form.requestSubmit();
+  }
 }

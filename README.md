@@ -134,7 +134,8 @@ one produced it:
       "ended": 2001,           // null if still operating
       "status": "dead",        // dead | acquired | pivoted | alive
       "outcome": "…",
-      "lesson": "…"
+      "lesson": "…",
+      "sources": ["https://…"]  // 1-3 URLs the engine actually used
     }
   ],
   "takeaways": ["…"]
@@ -159,12 +160,38 @@ HTML.
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | API base URL override                        |
 | `OLLAMA_HOST`        | `http://localhost:11434`  | Ollama server                                  |
 | `OLLAMA_MODEL`       | `llama3.1`                | Local model tag (tool-capable recommended)     |
+| `OLLAMA_NUM_CTX`     | `16384`                   | Context window for the local research loop     |
 | `DEJAVIEW_LOCAL_TOOLS` | `on`                    | `off` = keep the local model fully offline     |
+
+## Receipts, progress, and guardrails
+
+- **Citations** — every predecessor carries a `sources` array (1–3 URLs the
+  engine actually used), rendered as chips on each tombstone. Sources are
+  normalized server-side: only well-formed `http(s)` URLs survive, deduped.
+- **Live progress** — `/api/research` responds with a Server-Sent-Events
+  stream: `progress` events narrate the dig in real time (*"searched: …"*,
+  *"read: techcrunch.com"*), then a single `report` (or `error`) event.
+- **Guardrails** — per-IP rate limit (6 runs / 10 min), a global cap of 2
+  concurrent LLM runs, a 4-minute hard deadline per run, and a 24-hour cache
+  keyed on the normalized idea so identical pitches never pay twice. Cached
+  replays and mock mode are exempt from the limits.
+- **Local context window** — the Ollama tool loop sets `num_ctx` to 16K
+  (Ollama's 2–4K default would silently drop early evidence mid-research);
+  tune with `OLLAMA_NUM_CTX`.
+- **Deep links** — `/?idea=your+pitch` prefills the box; add `&dig=1` to
+  auto-run it.
 
 ## API
 
 - `GET /api/health` → `{ ok, engine: { provider, label, model, web } }`
-- `POST /api/research` with `{ "idea": "…" }` → the graveyard report JSON above.
+- `POST /api/research` with `{ "idea": "…" }` → an SSE stream:
+  ```
+  event: progress   data: {"type":"stage"|"search"|"fetch","text":"…"}
+  event: report     data: { …graveyard report… }
+  event: error      data: {"error":"…"}
+  ```
+  Pre-stream rejections (validation 400, rate limit 429, busy 503) are plain
+  JSON — branch on the response `content-type`.
 
 ## License
 

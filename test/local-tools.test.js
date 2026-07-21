@@ -64,6 +64,13 @@ const REPORT = {
       status: "dead",
       outcome: "Bankrupt.",
       lesson: "Demand first, infra second.",
+      // Normalization must keep only well-formed http(s) URLs, deduped:
+      sources: [
+        "https://example.com/webvan",
+        "javascript:alert(1)",
+        "https://example.com/webvan",
+        "not a url",
+      ],
     },
   ],
   takeaways: ["Timing beats being first."],
@@ -113,6 +120,11 @@ function send(res, status, obj) {
       if (n === 1) {
         // Model decides to research: asks for the page.
         assert.ok(Array.isArray(body.tools) && body.tools.length === 2);
+        // The context-window fix must ride along on every tool-loop call.
+        assert.ok(
+          body.options.num_ctx >= 16384,
+          "expected num_ctx to be raised for tool research"
+        );
         return send(res, 200, {
           message: {
             role: "assistant",
@@ -157,13 +169,27 @@ function send(res, status, obj) {
   assert.match(engine.label, /web tools/);
   ok("describeProvider reports local engine as web-capable");
 
-  const report = await research("15-minute grocery delivery");
+  const progress = [];
+  const report = await research("15-minute grocery delivery", {
+    onProgress: (ev) => progress.push(ev),
+  });
   assert.equal(calls.length, 3);
   assert.equal(report.graveyard_score, 70);
   assert.equal(report.predecessors[0].name, "Webvan");
   assert.equal(report.predecessors[0].status, "dead");
   assert.equal(report._meta.provider, "ollama");
   ok("tool loop executes web_fetch, feeds result back, finalizes to JSON");
+
+  // Progress events: at least one stage + the web_fetch we executed.
+  assert.ok(progress.some((e) => e.type === "stage"), "expected stage events");
+  const fetchEv = progress.find((e) => e.type === "fetch");
+  assert.ok(fetchEv, "expected a fetch progress event");
+  assert.match(fetchEv.text, /read: 127\.0\.0\.1/);
+  ok("progress callback reports stages and tool activity");
+
+  // Source normalization: junk and dupes dropped, only clean https kept.
+  assert.deepEqual(report.predecessors[0].sources, ["https://example.com/webvan"]);
+  ok("sources are normalized to unique http(s) URLs");
 
   ollamaSrv.close();
   pageSrv.close();
