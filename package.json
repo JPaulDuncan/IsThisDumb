@@ -1,10 +1,10 @@
 {
-  "name": "dejaview",
+  "name": "yayornay",
   "version": "1.0.0",
-  "description": "Pitch an idea; DejaView exhumes the startup graveyard of everyone who tried it before — when they lived, when they died, and who survived.",
+  "description": "Pitch an idea; YayOrNay exhumes the startup graveyard of everyone who tried it before — when they lived, when they died, and who survived.",
   "type": "module",
   "bin": {
-    "dejaview": "server.js"
+    "yayornay": "server.js"
   },
   "scripts": {
     "start": "node server.js",

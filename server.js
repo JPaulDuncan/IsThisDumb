@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// DejaView — minimal, dependency-free HTTP server.
+// YayOrNay — minimal, dependency-free HTTP server.
 // Serves the static UI and a JSON research endpoint.
 
 import { createServer } from "node:http";
@@ -329,7 +329,7 @@ await initReportStore().catch((err) =>
 
 server.listen(PORT, () => {
   const engine = describeProvider();
-  console.log(`\n  🪦  DejaView is open for business`);
+  console.log(`\n  🪦  YayOrNay is open for business`);
   console.log(`      http://localhost:${PORT}`);
   console.log(`      engine: ${engine.label} (${engine.model})`);
   if (engine.provider === "mock") {

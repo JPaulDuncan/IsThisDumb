@@ -1,4 +1,4 @@
-// DejaView front-end. Talks to /api/research and renders the graveyard.
+// YayOrNay front-end. Talks to /api/research and renders the graveyard.
 
 const form = document.getElementById("idea-form");
 const ideaEl = document.getElementById("idea");

@@ -1,8 +1,8 @@
-# 🪦 DejaView
+# 🪦 YayOrNay
 
 > Every "new" idea has three dead startups behind it. Pitch yours — meet the ghosts.
 
-You describe a startup idea. DejaView researches its **real-world predecessors** —
+You describe a startup idea. YayOrNay researches its **real-world predecessors** —
 the companies that already tried it, when they were founded, when they shut down
 (or got acquired, or pivoted), and **who survived** — and lays them out as a
 graveyard with the hard-won lesson from each attempt.
@@ -30,21 +30,21 @@ Requires **Node.js 20+**. No dependencies to install.
 
 ```bash
 git clone <this-repo>
-cd dejaview
+cd yayornay
 cp .env.example .env      # optional — add a key for real research
 npm start                 # → http://localhost:3000
 ```
 
 Open http://localhost:3000, type an idea, and hit **Exhume the graveyard**.
 
-Without a `.env`, DejaView boots in **mock mode** so you can see the whole
+Without a `.env`, YayOrNay boots in **mock mode** so you can see the whole
 experience immediately. To get real research, configure one of the engines below.
 
 ---
 
 ## Engines
 
-DejaView picks an engine automatically (`DEJAVIEW_PROVIDER=auto`), or you can pin one.
+YayOrNay picks an engine automatically (`YAYORNAY_PROVIDER=auto`), or you can pin one.
 
 ### 1. Claude + live web search  _(recommended)_
 
@@ -73,14 +73,14 @@ leaves your machine; only the model's search queries touch the network.
 ollama pull llama3.1          # any tool-capable model works
 
 # in .env
-DEJAVIEW_PROVIDER=ollama
+YAYORNAY_PROVIDER=ollama
 OLLAMA_HOST=http://localhost:11434
 OLLAMA_MODEL=llama3.1
 ```
 
 - Models **without** tool support (Ollama rejects the request) automatically
   fall back to offline reasoning from training memory.
-- Want it fully offline on purpose? Set `DEJAVIEW_LOCAL_TOOLS=off`.
+- Want it fully offline on purpose? Set `YAYORNAY_LOCAL_TOOLS=off`.
 - Budgets: max 8 tool rounds / 12 tool executions per run, then the model is
   forced to emit the report from the evidence it has (a final `format:"json"`
   pass guarantees parseable output).
@@ -88,7 +88,7 @@ OLLAMA_MODEL=llama3.1
 ### 3. Mock
 
 No LLM. Returns a fixed, labelled sample. Automatic when nothing else is
-configured, or force it with `DEJAVIEW_PROVIDER=mock`.
+configured, or force it with `YAYORNAY_PROVIDER=mock`.
 
 ---
 
@@ -153,7 +153,7 @@ HTML.
 
 | Variable             | Default                   | Purpose                                        |
 | -------------------- | ------------------------- | ---------------------------------------------- |
-| `DEJAVIEW_PROVIDER`  | `auto`                    | `auto` \| `anthropic` \| `ollama` \| `mock`    |
+| `YAYORNAY_PROVIDER`  | `auto`                    | `auto` \| `anthropic` \| `ollama` \| `mock`    |
 | `PORT`               | `3000`                    | HTTP port                                      |
 | `ANTHROPIC_API_KEY`  | —                         | Enables the Claude engine                      |
 | `ANTHROPIC_MODEL`    | `claude-opus-4-8`         | Model id                                       |
@@ -161,15 +161,31 @@ HTML.
 | `OLLAMA_HOST`        | `http://localhost:11434`  | Ollama server                                  |
 | `OLLAMA_MODEL`       | `llama3.1`                | Local model tag (tool-capable recommended)     |
 | `OLLAMA_NUM_CTX`     | `16384`                   | Context window for the local research loop     |
-| `DEJAVIEW_LOCAL_TOOLS` | `on`                    | `off` = keep the local model fully offline     |
+| `YAYORNAY_LOCAL_TOOLS` | `on`                    | `off` = keep the local model fully offline     |
 | `BRAVE_API_KEY`      | —                         | Prefer Brave Search API for local web_search   |
 | `SEARXNG_URL`        | —                         | SearXNG instance as a search fallback          |
 
 ## Run in Docker
 
 ```bash
-docker build -t dejaview .
-docker run -p 3000:3000 --env-file .env -v dejaview-data:/app/data dejaview
+cp .env.example .env      # optional — add a key for real research
+docker compose up --build # → http://localhost:3000
+```
+
+Reports persist in the `yayornay-data` volume. `docker-compose.yml` also
+contains a commented-out **Ollama sidecar** — uncomment it (plus the
+`YAYORNAY_PROVIDER`/`OLLAMA_HOST`/`depends_on` lines) to run the local-LLM
+engine entirely inside compose, then pull a model once:
+
+```bash
+docker compose exec ollama ollama pull llama3.1
+```
+
+Plain Docker works too:
+
+```bash
+docker build -t yayornay .
+docker run -p 3000:3000 --env-file .env -v yayornay-data:/app/data yayornay
 ```
 
 ## Receipts, progress, and guardrails

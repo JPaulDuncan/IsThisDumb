@@ -175,8 +175,8 @@ function send(res, status, obj) {
     }
   );
 
-  process.env.DEJAVIEW_PROVIDER = "ollama";
-  process.env.DEJAVIEW_LOCAL_TOOLS = "on";
+  process.env.YAYORNAY_PROVIDER = "ollama";
+  process.env.YAYORNAY_LOCAL_TOOLS = "on";
   process.env.OLLAMA_HOST = `http://127.0.0.1:${ollamaPort}`;
   process.env.OLLAMA_MODEL = "fake-tools";
 

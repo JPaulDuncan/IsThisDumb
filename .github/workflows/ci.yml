@@ -25,7 +25,7 @@ jobs:
         run: npm test
       - name: Server smoke test (mock SSE)
         run: |
-          DEJAVIEW_PROVIDER=mock DEJAVIEW_MOCK_FAST=1 PORT=3199 node server.js &
+          YAYORNAY_PROVIDER=mock YAYORNAY_MOCK_FAST=1 PORT=3199 node server.js &
           sleep 1
           curl -sf http://localhost:3199/api/health | grep -q '"ok":true'
           curl -sfN -X POST http://localhost:3199/api/research \
