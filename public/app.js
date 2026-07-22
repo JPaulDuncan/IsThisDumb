@@ -185,6 +185,9 @@ function render(data) {
   gy.innerHTML = "";
   graves.forEach((g, idx) => gy.appendChild(graveCard(g, idx)));
 
+  // The business case
+  renderBusiness(data.business);
+
   // Timeline of attempts
   renderTimeline(graves);
 
@@ -236,14 +239,15 @@ function render(data) {
     wrap.hidden = true;
   }
 
-  // Permalink
+  // Permalink + save buttons (server-side .md/.json export)
   const reportId = data._meta?.report_id;
   const shareRow = document.getElementById("share-row");
   if (reportId) {
     const path = `/r/${reportId}`;
     if (location.pathname !== path) history.replaceState(null, "", path);
-    const link = document.getElementById("permalink");
-    link.href = path;
+    document.getElementById("permalink").href = path;
+    document.getElementById("save-md").href = `/api/report/${reportId}.md`;
+    document.getElementById("save-json").href = `/api/report/${reportId}.json`;
     shareRow.hidden = false;
   } else {
     shareRow.hidden = true;
@@ -251,6 +255,155 @@ function render(data) {
 
   resultsEl.hidden = false;
   resultsEl.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ── The business case ─────────────────────────────────────────────────────
+// Consistent format: stat tiles for numbers ("—" never rendered; a tile only
+// appears when the engine produced a figure), prose for context, a severity-
+// sorted risk list with evidence.
+
+const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
+
+function fmtUsd(n) {
+  if (n == null) return null;
+  if (n >= 1e12) return `$${trimNum(n / 1e12)}T`;
+  if (n >= 1e9) return `$${trimNum(n / 1e9)}B`;
+  if (n >= 1e6) return `$${trimNum(n / 1e6)}M`;
+  if (n >= 1e3) return `$${trimNum(n / 1e3)}K`;
+  return `$${n}`;
+}
+function trimNum(x) {
+  return (Math.round(x * 10) / 10).toString().replace(/\.0$/, "");
+}
+
+function statTile(label, value) {
+  const tile = document.createElement("div");
+  tile.className = "stat";
+  const v = document.createElement("span");
+  v.className = "stat-val";
+  v.textContent = value;
+  const l = document.createElement("span");
+  l.className = "stat-label";
+  l.textContent = label;
+  tile.appendChild(v);
+  tile.appendChild(l);
+  return tile;
+}
+
+function fillStats(elId, entries) {
+  const row = document.getElementById(elId);
+  row.innerHTML = "";
+  let count = 0;
+  for (const [label, value] of entries) {
+    if (value == null) continue;
+    row.appendChild(statTile(label, value));
+    count++;
+  }
+  return count;
+}
+
+function setText(elId, text) {
+  const el = document.getElementById(elId);
+  el.textContent = text || "";
+  el.hidden = !text;
+  return Boolean(text);
+}
+
+function renderBusiness(b) {
+  const wrap = document.getElementById("biz-wrap");
+  if (!b) {
+    wrap.hidden = true;
+    return;
+  }
+
+  // Market
+  const marketStats = fillStats("market-stats", [
+    ["TAM", fmtUsd(b.market.tam_usd)],
+    ["SAM", fmtUsd(b.market.sam_usd)],
+    ["SOM ~5yr", fmtUsd(b.market.som_usd)],
+    ["CAGR", b.market.cagr_pct != null ? `${b.market.cagr_pct}%` : null],
+  ]);
+  const hasSummary = setText("market-summary", b.market.summary);
+  const srcRow = document.getElementById("market-sources");
+  srcRow.innerHTML = "";
+  for (const url of b.market.sources || []) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = `☍ ${hostname(url)}`;
+    a.title = url;
+    srcRow.appendChild(a);
+  }
+  document.getElementById("biz-market").hidden =
+    marketStats === 0 && !hasSummary && !b.market.sources?.length;
+
+  // Investment
+  const investStats = fillStats("invest-stats", [
+    ["MVP build", fmtUsd(b.investment.mvp_usd)],
+    ["To break-even", fmtUsd(b.investment.to_breakeven_usd)],
+    ["Monthly burn", fmtUsd(b.investment.monthly_burn_usd)],
+    [
+      "To revenue",
+      b.investment.months_to_revenue != null ? `${b.investment.months_to_revenue} mo` : null,
+    ],
+  ]);
+  const hasInvestNotes = setText("invest-notes", b.investment.assumptions);
+  document.getElementById("biz-invest").hidden = investStats === 0 && !hasInvestNotes;
+
+  // Return profile
+  const roiStats = fillStats("roi-stats", [
+    ["Gross margin", b.roi.gross_margin_pct != null ? `${b.roi.gross_margin_pct}%` : null],
+    ["CAC payback", b.roi.payback_months != null ? `${b.roi.payback_months} mo` : null],
+  ]);
+  const hasExits = setText("roi-exits", b.roi.exit_landscape ? `Exit landscape: ${b.roi.exit_landscape}` : "");
+  const hasRoiNotes = setText("roi-notes", b.roi.assumptions);
+  document.getElementById("biz-roi").hidden = roiStats === 0 && !hasExits && !hasRoiNotes;
+
+  // Risks
+  const riskCard = document.getElementById("biz-risks");
+  const riskList = document.getElementById("risk-list");
+  riskList.innerHTML = "";
+  const risks = [...(b.risks || [])].sort(
+    (a, c) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[c.severity] ?? 9)
+  );
+  for (const r of risks) {
+    const row = document.createElement("div");
+    row.className = `risk-row sev-${r.severity}`;
+
+    const sev = document.createElement("span");
+    sev.className = "risk-sev";
+    sev.textContent = r.severity;
+
+    const body = document.createElement("div");
+    body.className = "risk-body";
+    const text = document.createElement("div");
+    text.className = "risk-text";
+    text.textContent = r.risk;
+    body.appendChild(text);
+    if (r.evidence) {
+      const ev = document.createElement("div");
+      ev.className = "risk-evidence";
+      ev.textContent = `Evidence: ${r.evidence}`;
+      body.appendChild(ev);
+    }
+
+    const cat = document.createElement("span");
+    cat.className = "risk-cat";
+    cat.textContent = r.category.replace(/_/g, " ");
+
+    row.appendChild(sev);
+    row.appendChild(body);
+    row.appendChild(cat);
+    riskList.appendChild(row);
+  }
+  riskCard.hidden = risks.length === 0;
+
+  wrap.hidden =
+    document.getElementById("biz-market").hidden &&
+    document.getElementById("biz-invest").hidden &&
+    document.getElementById("biz-roi").hidden &&
+    riskCard.hidden;
 }
 
 // ── Timeline of attempts ──────────────────────────────────────────────────

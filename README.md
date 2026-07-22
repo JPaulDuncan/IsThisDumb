@@ -257,6 +257,21 @@ docker run -p 15730:15730 --env-file .env -v yayornay-data:/app/data yayornay
   *your* attempt unique, each required to neutralize a failure mode that
   actually killed a predecessor (or exploit a gap the survivors left open) —
   the prompt explicitly bans "focus on quality" filler.
+- **The business case** — a facts-only diligence block rendered in one
+  consistent format: market sizing (TAM/SAM/SOM + CAGR with sources), a
+  severity-ranked risk register where every risk must cite the predecessor or
+  sourced fact that proves it, investment requirements (MVP cost, capital to
+  break-even, burn, months to revenue), and a return profile (gross margin,
+  CAC payback, factual exit landscape). The prompt bans platitudes outright,
+  and numbers the research can't support come back as `null` and render as
+  **unknown** — never invented. Unit strings from sloppy models ("$2.4B",
+  "250k", "25%") are coerced server-side; bad enums fall back safely.
+- **Save the final report** — every report gets 💾 **save report (.md)** and
+  **.json** buttons (also plain links: `/api/report/<id>.md` /
+  `/api/report/<id>.json`, served with attachment headers and slugged
+  filenames). The Markdown export is a self-contained business-plan-style
+  document: verdict, business-case tables, the graveyard, why-now, escape
+  routes, and takeaways.
 - **Search resilience** — local `web_search` runs through a fallback chain:
   Brave API (if `BRAVE_API_KEY`) → DuckDuckGo HTML → DuckDuckGo Lite →
   SearXNG (if `SEARXNG_URL`). First backend with results wins.
@@ -265,6 +280,8 @@ docker run -p 15730:15730 --env-file .env -v yayornay-data:/app/data yayornay
 
 - `GET /api/health` → `{ ok, engine: { provider, label, model, web } }`
 - `GET /api/report/:id` → a stored report record `{ id, idea, created_at, report }`
+- `GET /api/report/:id.md` → the final report as downloadable Markdown
+- `GET /api/report/:id.json` → the record as a downloadable JSON file
 - `GET /api/recent` → `{ reports: [{ id, idea_summary, graveyard_score, created_at }] }`
 - `GET /r/:id` → the app, pre-loaded with that report
 - `POST /api/research` with `{ "idea": "…" }` → an SSE stream:

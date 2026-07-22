@@ -68,7 +68,36 @@
             <div class="share-row" id="share-row" hidden>
               <a id="permalink" class="share-link" href="#">🔗 permalink</a>
               <button type="button" id="copy-link" class="share-copy">copy link</button>
+              <a id="save-md" class="share-copy" href="#" download>💾 save report (.md)</a>
+              <a id="save-json" class="share-copy" href="#" download>.json</a>
             </div>
+          </div>
+        </div>
+
+        <div id="biz-wrap" hidden>
+          <h3 class="section-title">The business case</h3>
+          <div class="biz-grid">
+            <div class="biz-card" id="biz-market" hidden>
+              <h4>Market</h4>
+              <div class="stat-row" id="market-stats"></div>
+              <p class="biz-text" id="market-summary" hidden></p>
+              <div class="grave-sources" id="market-sources"></div>
+            </div>
+            <div class="biz-card" id="biz-invest" hidden>
+              <h4>Investment required</h4>
+              <div class="stat-row" id="invest-stats"></div>
+              <p class="biz-note" id="invest-notes" hidden></p>
+            </div>
+            <div class="biz-card" id="biz-roi" hidden>
+              <h4>Return profile</h4>
+              <div class="stat-row" id="roi-stats"></div>
+              <p class="biz-text" id="roi-exits" hidden></p>
+              <p class="biz-note" id="roi-notes" hidden></p>
+            </div>
+          </div>
+          <div class="biz-card" id="biz-risks" hidden>
+            <h4>Risk assessment</h4>
+            <div id="risk-list"></div>
           </div>
         </div>
 

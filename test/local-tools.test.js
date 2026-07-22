@@ -101,6 +101,41 @@ const REPORT = {
     { why: "no angle, should be dropped" },
     42,
   ],
+  // Coercion cases: string amounts with units, "%"/"months" suffixes, bad
+  // enums falling back, junk risk entries dropped.
+  business: {
+    market: {
+      tam_usd: "$2.4B",
+      sam_usd: 40000000000,
+      som_usd: "150m",
+      cagr_pct: "4.5%",
+      summary: "US grocery moves online at mid-single-digit growth.",
+      sources: ["https://example.com/market", "javascript:alert(1)"],
+    },
+    risks: [
+      {
+        risk: "Unit economics go negative at scale.",
+        category: "unit_economics",
+        severity: "critical",
+        evidence: "Webvan burned $800M.",
+      },
+      { risk: "Weird enums fall back.", category: "vibes", severity: "apocalyptic" },
+      { notrisk: true },
+    ],
+    investment: {
+      mvp_usd: "250k",
+      to_breakeven_usd: null,
+      monthly_burn_usd: 150000,
+      months_to_revenue: "6 months",
+      assumptions: "One dark store.",
+    },
+    roi: {
+      gross_margin_pct: "25%",
+      payback_months: 36,
+      exit_landscape: "Getir bought Gorillas ~$1.2B (2022).",
+      assumptions: "",
+    },
+  },
 };
 
 function startServer(handler) {
@@ -227,6 +262,21 @@ function send(res, status, obj) {
     { angle: "Start in one dense zip code", why: "" },
   ]);
   ok("differentiators normalize objects, alias keys, and strings; junk dropped");
+
+  // Business case: unit strings coerced to numbers, enums guarded, junk dropped.
+  const biz = report.business;
+  assert.equal(biz.market.tam_usd, 2_400_000_000); // "$2.4B"
+  assert.equal(biz.market.som_usd, 150_000_000); // "150m"
+  assert.equal(biz.market.cagr_pct, 4.5); // "4.5%"
+  assert.deepEqual(biz.market.sources, ["https://example.com/market"]); // js: URL dropped
+  assert.equal(biz.investment.mvp_usd, 250_000); // "250k"
+  assert.equal(biz.investment.months_to_revenue, 6); // "6 months"
+  assert.equal(biz.roi.gross_margin_pct, 25); // "25%"
+  assert.equal(biz.risks.length, 2); // junk entry dropped
+  assert.equal(biz.risks[0].severity, "critical");
+  assert.equal(biz.risks[1].category, "other"); // "vibes" fell back
+  assert.equal(biz.risks[1].severity, "medium"); // "apocalyptic" fell back
+  ok("business case coerces units, guards enums, drops junk");
 
   ollamaSrv.close();
   pageSrv.close();

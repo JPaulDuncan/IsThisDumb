@@ -487,6 +487,112 @@ button#dig.loading .dig-spinner { display: block; }
   color: var(--ink);
 }
 
+/* ── business case ────────────────────────────────────── */
+.biz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.biz-card {
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+.biz-card h4 {
+  margin: 0 0 12px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  color: var(--faint);
+  font-weight: 700;
+}
+.stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.stat {
+  flex: 1 1 90px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-width: 90px;
+}
+.stat-val {
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.stat-label {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--faint);
+}
+.biz-text {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.biz-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+.biz-card .grave-sources { margin-top: 10px; }
+
+.risk-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 4px;
+  border-top: 1px solid var(--line);
+}
+.risk-row:first-child { border-top: 0; }
+.risk-sev {
+  flex: none;
+  width: 66px;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  border-radius: 999px;
+  padding: 3px 0;
+  margin-top: 1px;
+  border: 1px solid var(--sev, var(--stone));
+  color: var(--sev, var(--stone));
+  background: color-mix(in srgb, var(--sev, var(--stone)) 12%, transparent);
+}
+.sev-critical { --sev: #e46e6e; }
+.sev-high { --sev: var(--danger); }
+.sev-medium { --sev: var(--amber); }
+.sev-low { --sev: var(--accent); }
+.risk-body { flex: 1; min-width: 0; }
+.risk-text { font-size: 13.5px; color: var(--ink); }
+.risk-evidence { font-size: 12px; color: var(--faint); margin-top: 3px; }
+.risk-cat {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin-top: 1px;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .risk-cat { display: none; }
+}
+
 /* ── differentiators (escape routes) ──────────────────── */
 .differentiators ol {
   list-style: none;

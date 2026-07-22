@@ -17,6 +17,7 @@ import {
   cfgUrl,
 } from "./lib/settings.js";
 import { webSearch } from "./lib/tools.js";
+import { reportToMarkdown, reportFilename } from "./lib/report-md.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // Loads .env, then layers saved Settings-screen values on top of it.
@@ -75,10 +76,30 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, { reports: reportIndex.slice(0, 12) });
     }
 
-    const reportMatch = url.pathname.match(/^\/api\/report\/([A-Za-z0-9_-]{4,24})$/);
+    // /api/report/<id>        → JSON record (the SPA's data source)
+    // /api/report/<id>.md     → downloadable Markdown "final report"
+    // /api/report/<id>.json   → downloadable raw JSON
+    const reportMatch = url.pathname.match(
+      /^\/api\/report\/([A-Za-z0-9_-]{4,24})(\.md|\.json)?$/
+    );
     if (reportMatch) {
-      const record = await loadReport(reportMatch[1]);
+      const [, id, ext] = reportMatch;
+      const record = await loadReport(id);
       if (!record) return sendJson(res, 404, { error: "No such report." });
+      if (ext === ".md") {
+        res.writeHead(200, {
+          "content-type": "text/markdown; charset=utf-8",
+          "content-disposition": `attachment; filename="${reportFilename(record, "md")}"`,
+        });
+        return res.end(reportToMarkdown(record));
+      }
+      if (ext === ".json") {
+        res.writeHead(200, {
+          "content-type": "application/json; charset=utf-8",
+          "content-disposition": `attachment; filename="${reportFilename(record, "json")}"`,
+        });
+        return res.end(JSON.stringify(record, null, 2));
+      }
       return sendJson(res, 200, record);
     }
 

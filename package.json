@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node test/local-tools.test.js && node test/settings.test.js && node test/envfile.test.js"
+    "test": "node test/local-tools.test.js && node test/settings.test.js && node test/envfile.test.js && node test/report-md.test.js"
   },
   "engines": {
     "node": ">=20"
