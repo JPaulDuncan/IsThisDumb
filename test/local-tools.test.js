@@ -92,6 +92,15 @@ const REPORT = {
   ],
   takeaways: ["Timing beats being first."],
   why_now: "Gig-labor marketplaces changed the cost structure.",
+  // Normalization must accept objects, alias keys, and bare strings — and
+  // drop junk entries and anything without an angle.
+  differentiators: [
+    { angle: "B2B-only routes", why: "Webvan died on consumer demand volatility." },
+    { title: "Charge for delivery", reason: "Kozmo's free delivery was fatal." },
+    "Start in one dense zip code",
+    { why: "no angle, should be dropped" },
+    42,
+  ],
 };
 
 function startServer(handler) {
@@ -211,6 +220,13 @@ function send(res, status, obj) {
 
   assert.equal(report.why_now, "Gig-labor marketplaces changed the cost structure.");
   ok("why_now survives normalization");
+
+  assert.deepEqual(report.differentiators, [
+    { angle: "B2B-only routes", why: "Webvan died on consumer demand volatility." },
+    { angle: "Charge for delivery", why: "Kozmo's free delivery was fatal." },
+    { angle: "Start in one dense zip code", why: "" },
+  ]);
+  ok("differentiators normalize objects, alias keys, and strings; junk dropped");
 
   ollamaSrv.close();
   pageSrv.close();

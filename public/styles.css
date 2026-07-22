@@ -19,6 +19,11 @@
 
 * { box-sizing: border-box; }
 
+/* The hidden attribute must always win — several components set their own
+   display (flex/grid), which would otherwise override the UA's [hidden] rule
+   and leave them permanently visible. */
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   min-height: 100%;
@@ -480,6 +485,52 @@ button#dig.loading .dig-spinner { display: block; }
   border-radius: 10px;
   padding: 14px 16px;
   color: var(--ink);
+}
+
+/* ── differentiators (escape routes) ──────────────────── */
+.differentiators ol {
+  list-style: none;
+  counter-reset: escape;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.differentiators li {
+  counter-increment: escape;
+  position: relative;
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  padding: 13px 16px 13px 52px;
+}
+.differentiators li::before {
+  content: counter(escape);
+  position: absolute;
+  left: 14px;
+  top: 13px;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border: 1px solid var(--accent-dim);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+}
+.differentiators strong {
+  display: block;
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+}
+.differentiators p {
+  margin: 5px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
 }
 
 /* ── recent digs ──────────────────────────────────────── */

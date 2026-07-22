@@ -160,7 +160,11 @@ one produced it:
       "sources": ["https://…"]  // 1-3 URLs the engine actually used
     }
   ],
-  "takeaways": ["…"]
+  "takeaways": ["…"],
+  "why_now": "…",              // what changed since those attempts died
+  "differentiators": [         // escape routes: pivots that would make THIS attempt unique
+    { "angle": "…", "why": "…" }  // each grounded in a specific predecessor's failure
+  ]
 }
 ```
 
@@ -249,6 +253,10 @@ docker run -p 15730:15730 --env-file .env -v yayornay-data:/app/data yayornay
 - **"Why now might be different"** — the report includes the question founders
   actually care about: what has materially changed since those attempts died —
   honest emptiness allowed when nothing has.
+- **Escape routes (differentiators)** — 2–4 concrete pivots that would make
+  *your* attempt unique, each required to neutralize a failure mode that
+  actually killed a predecessor (or exploit a gap the survivors left open) —
+  the prompt explicitly bans "focus on quality" filler.
 - **Search resilience** — local `web_search` runs through a fallback chain:
   Brave API (if `BRAVE_API_KEY`) → DuckDuckGo HTML → DuckDuckGo Lite →
   SearXNG (if `SEARXNG_URL`). First backend with results wins.

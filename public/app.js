@@ -197,6 +197,29 @@ function render(data) {
     whyWrap.hidden = true;
   }
 
+  // Differentiators — the escape routes out of this graveyard
+  const diffs = data.differentiators || [];
+  const diffWrap = document.getElementById("diff-wrap");
+  const diffList = document.getElementById("diff-list");
+  diffList.innerHTML = "";
+  if (diffs.length) {
+    for (const d of diffs) {
+      const li = document.createElement("li");
+      const angle = document.createElement("strong");
+      angle.textContent = d.angle;
+      li.appendChild(angle);
+      if (d.why) {
+        const why = document.createElement("p");
+        why.textContent = d.why;
+        li.appendChild(why);
+      }
+      diffList.appendChild(li);
+    }
+    diffWrap.hidden = false;
+  } else {
+    diffWrap.hidden = true;
+  }
+
   // Takeaways
   const takeaways = data.takeaways || [];
   const wrap = document.getElementById("takeaways-wrap");
