@@ -4,17 +4,23 @@
 
 import { createServer } from "node:http";
 import { readFile, mkdir, writeFile, readdir, unlink } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { dirname, join, normalize, extname } from "node:path";
+import { dirname, join, normalize, extname, sep } from "node:path";
 import { research, describeProvider } from "./lib/research.js";
-import { initSettings, settingsView, saveSettings } from "./lib/settings.js";
+import {
+  initSettings,
+  settingsView,
+  saveSettings,
+  cfg,
+  cfgInt,
+  cfgUrl,
+} from "./lib/settings.js";
 import { webSearch } from "./lib/tools.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-loadDotEnv(join(__dirname, ".env"));
-await initSettings(); // saved Settings-screen values override the environment
+// Loads .env, then layers saved Settings-screen values on top of it.
+await initSettings({ envFile: join(__dirname, ".env") });
 
 const PORT = Number(process.env.PORT) || 15730;
 const PUBLIC_DIR = join(__dirname, "public");
@@ -101,17 +107,13 @@ const server = createServer(async (req, res) => {
 // deadline, and a 24h cache keyed on the normalized idea (LLM calls are the
 // expensive part — identical ideas shouldn't pay twice).
 
-// Guardrails read the environment at call time so the Settings screen can
-// change them without a restart. Defaults mirror lib/settings.js SETTING_DEFS.
-function cfgInt(key, def, min = 0) {
-  const n = Number(process.env[key]);
-  return Number.isFinite(n) && n >= min ? n : def;
-}
-const researchTimeoutMs = () => cfgInt("YAYORNAY_TIMEOUT_SEC", 240, 30) * 1000;
-const rateWindowMs = () => cfgInt("YAYORNAY_RATE_WINDOW_MIN", 10, 1) * 60_000;
-const rateMaxRuns = () => cfgInt("YAYORNAY_RATE_MAX", 6, 1);
-const maxConcurrent = () => cfgInt("YAYORNAY_MAX_CONCURRENT", 2, 1);
-const cacheTtlMs = () => cfgInt("YAYORNAY_CACHE_TTL_HOURS", 24, 0) * 60 * 60_000;
+// Guardrails read config at call time so the Settings screen can change them
+// without a restart. Defaults live in lib/settings.js SETTING_DEFS — only.
+const researchTimeoutMs = () => cfgInt("YAYORNAY_TIMEOUT_SEC") * 1000;
+const rateWindowMs = () => cfgInt("YAYORNAY_RATE_WINDOW_MIN") * 60_000;
+const rateMaxRuns = () => cfgInt("YAYORNAY_RATE_MAX");
+const maxConcurrent = () => cfgInt("YAYORNAY_MAX_CONCURRENT");
+const cacheTtlMs = () => cfgInt("YAYORNAY_CACHE_TTL_HOURS") * 60 * 60_000;
 const CACHE_MAX_ENTRIES = 200;
 
 const rateLog = new Map(); // ip -> [timestamps]
@@ -204,8 +206,7 @@ async function testConnection(target) {
     if (target === "anthropic") {
       const key = process.env.ANTHROPIC_API_KEY;
       if (!key) return { ok: false, detail: "No API key configured — save one first." };
-      const base = (process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/$/, "");
-      const res = await fetch(`${base}/v1/models?limit=1`, {
+      const res = await fetch(`${cfgUrl("ANTHROPIC_BASE_URL")}/v1/models?limit=1`, {
         signal: AbortSignal.timeout(10_000),
         headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
       });
@@ -214,11 +215,12 @@ async function testConnection(target) {
       return { ok: true, detail: "Key accepted — Claude is reachable." };
     }
     if (target === "ollama") {
-      const host = (process.env.OLLAMA_HOST || "http://localhost:11434").replace(/\/$/, "");
-      const res = await fetch(`${host}/api/tags`, { signal: AbortSignal.timeout(8_000) });
+      const res = await fetch(`${cfgUrl("OLLAMA_HOST")}/api/tags`, {
+        signal: AbortSignal.timeout(8_000),
+      });
       if (!res.ok) return { ok: false, detail: `Ollama answered HTTP ${res.status}.` };
       const data = await res.json().catch(() => ({}));
-      const model = process.env.OLLAMA_MODEL || "llama3.1";
+      const model = cfg("OLLAMA_MODEL");
       const names = (data.models || []).map((m) => m.name || "");
       const found = names.some((n) => n === model || n.startsWith(`${model}:`));
       return {
@@ -248,14 +250,21 @@ function clientIp(req) {
 
 function rateLimitAllow(ip) {
   const now = Date.now();
-  const log = (rateLog.get(ip) || []).filter((t) => now - t < rateWindowMs());
+  const windowMs = rateWindowMs();
+  const log = (rateLog.get(ip) || []).filter((t) => now - t < windowMs);
   if (log.length >= rateMaxRuns()) {
     rateLog.set(ip, log);
     return false;
   }
   log.push(now);
   rateLog.set(ip, log);
-  if (rateLog.size > 5000) rateLog.clear(); // crude memory bound; fine for this scale
+  if (rateLog.size > 5000) {
+    // Memory bound: drop IPs with no activity inside the window (instead of
+    // wiping everyone's counters, which would let an attacker reset theirs).
+    for (const [k, ts] of rateLog) {
+      if (!ts.some((t) => now - t < windowMs)) rateLog.delete(k);
+    }
+  }
   return true;
 }
 
@@ -264,7 +273,17 @@ function rateLimitAllow(ip) {
 // stable /r/<id> permalink. reportIndex (newest first) powers /api/recent.
 
 const REPORTS_MAX_FILES = 500;
-let reportIndex = []; // [{id, idea_summary, graveyard_score, created_at}]
+let reportIndex = []; // [indexEntry, …] newest first
+
+// The /api/recent summary shape, derived from a stored record exactly one way.
+function indexEntry(record) {
+  return {
+    id: record.id,
+    idea_summary: record.report?.idea_summary || record.idea || "",
+    graveyard_score: record.report?.graveyard_score ?? null,
+    created_at: record.created_at,
+  };
+}
 
 async function initReportStore() {
   await mkdir(REPORTS_DIR, { recursive: true });
@@ -272,13 +291,7 @@ async function initReportStore() {
   for (const file of await readdir(REPORTS_DIR)) {
     if (!file.endsWith(".json")) continue;
     try {
-      const record = JSON.parse(await readFile(join(REPORTS_DIR, file), "utf8"));
-      entries.push({
-        id: record.id,
-        idea_summary: record.report?.idea_summary || record.idea || "",
-        graveyard_score: record.report?.graveyard_score ?? null,
-        created_at: record.created_at,
-      });
+      entries.push(indexEntry(JSON.parse(await readFile(join(REPORTS_DIR, file), "utf8"))));
     } catch {
       /* skip corrupt files */
     }
@@ -292,12 +305,7 @@ async function saveReport(idea, report) {
     const id = randomBytes(6).toString("base64url");
     const record = { id, idea, created_at: new Date().toISOString(), report };
     await writeFile(join(REPORTS_DIR, `${id}.json`), JSON.stringify(record));
-    reportIndex.unshift({
-      id,
-      idea_summary: report.idea_summary || idea,
-      graveyard_score: report.graveyard_score ?? null,
-      created_at: record.created_at,
-    });
+    reportIndex.unshift(indexEntry(record));
     while (reportIndex.length > REPORTS_MAX_FILES) {
       const evicted = reportIndex.pop();
       unlink(join(REPORTS_DIR, `${evicted.id}.json`)).catch(() => {});
@@ -338,9 +346,11 @@ function cacheSet(key, report) {
 
 async function serveStatic(pathname, res) {
   const rel = pathname === "/" ? "/index.html" : pathname;
-  // Prevent path traversal: normalize and ensure it stays under PUBLIC_DIR.
+  // Prevent path traversal: normalize and require the result to stay strictly
+  // under PUBLIC_DIR (the + sep stops sibling-dir prefix matches like
+  // /path/public-evil passing a bare startsWith(/path/public) check).
   const filePath = normalize(join(PUBLIC_DIR, rel));
-  if (!filePath.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: "Forbidden" });
+  if (!filePath.startsWith(PUBLIC_DIR + sep)) return sendJson(res, 403, { error: "Forbidden" });
 
   try {
     const data = await readFile(filePath);
@@ -365,7 +375,10 @@ function readBody(req) {
     let raw = "";
     req.on("data", (chunk) => {
       raw += chunk;
-      if (raw.length > 1_000_000) reject(new Error("Body too large"));
+      if (raw.length > 1_000_000) {
+        reject(new Error("Body too large"));
+        req.destroy(); // stop consuming — don't buffer the rest of the flood
+      }
     });
     req.on("end", () => {
       if (!raw) return resolve({});
@@ -377,29 +390,6 @@ function readBody(req) {
     });
     req.on("error", reject);
   });
-}
-
-// Minimal .env loader so `node server.js` "just works" without dotenv.
-// Existing environment variables always win.
-function loadDotEnv(path) {
-  if (!existsSync(path)) return;
-  try {
-    for (const line of readFileSync(path, "utf8").split("\n")) {
-      const m = line.match(/^\s*([\w.-]+)\s*=\s*(.*)\s*$/);
-      if (!m || line.trim().startsWith("#")) continue;
-      const key = m[1];
-      let val = m[2].trim();
-      if (
-        (val.startsWith('"') && val.endsWith('"')) ||
-        (val.startsWith("'") && val.endsWith("'"))
-      ) {
-        val = val.slice(1, -1);
-      }
-      if (!(key in process.env) && val !== "") process.env[key] = val;
-    }
-  } catch (err) {
-    console.warn("Could not read .env:", err.message);
-  }
 }
 
 await initReportStore().catch((err) =>

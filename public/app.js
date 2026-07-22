@@ -18,6 +18,22 @@ const STATUS_LABEL = {
 
 const PROGRESS_ICON = { stage: "🕯️", search: "🔎", fetch: "📜" };
 
+// Fetch JSON, throwing the server's error message on non-2xx.
+async function fetchJson(url, opts) {
+  const res = await fetch(url, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function postJson(url, body) {
+  return fetchJson(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 // Show which engine is running (re-called after settings changes).
 function applyEngineBadge(engine) {
   if (!engine) return;
@@ -26,8 +42,7 @@ function applyEngineBadge(engine) {
   footEngine.textContent = `powered by ${engine.label} · ${engine.model}`;
 }
 function refreshEngineBadge() {
-  fetch("/api/health")
-    .then((r) => r.json())
+  fetchJson("/api/health")
     .then(({ engine }) => applyEngineBadge(engine))
     .catch(() => {});
 }
@@ -378,9 +393,9 @@ document.getElementById("copy-link").addEventListener("click", async (e) => {
 // Permalink page: /r/<id> loads a stored report instead of digging.
 async function loadPermalink(id) {
   try {
-    const res = await fetch(`/api/report/${id}`);
-    if (!res.ok) throw new Error("That report has crumbled to dust (not found).");
-    const record = await res.json();
+    const record = await fetchJson(`/api/report/${id}`).catch(() => {
+      throw new Error("That report has crumbled to dust (not found).");
+    });
     ideaEl.value = record.idea || "";
     const report = record.report || {};
     report._meta = { ...(report._meta || {}), report_id: record.id };
@@ -393,8 +408,7 @@ async function loadPermalink(id) {
 // Recently exhumed list on the landing page.
 async function loadRecent() {
   try {
-    const res = await fetch("/api/recent");
-    const { reports } = await res.json();
+    const { reports } = await fetchJson("/api/recent");
     if (!Array.isArray(reports) || reports.length === 0) return;
     const list = document.getElementById("recent-list");
     for (const r of reports) {
@@ -446,8 +460,7 @@ async function openSettings() {
   settingsOverlay.hidden = false;
   setSettingsStatus("Loading…");
   try {
-    const res = await fetch("/api/settings");
-    const { port, settings } = await res.json();
+    const { port, settings } = await fetchJson("/api/settings");
     for (const input of settingsForm.querySelectorAll("[data-key]")) {
       const s = settings[input.dataset.key];
       if (!s) continue;
@@ -484,13 +497,7 @@ function collectSettingsPatch() {
 }
 
 async function saveSettingsForm() {
-  const res = await fetch("/api/settings", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(collectSettingsPatch()),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `Save failed (${res.status})`);
+  const data = await postJson("/api/settings", collectSettingsPatch());
   applyEngineBadge(data.engine);
   return data;
 }
@@ -514,12 +521,7 @@ settingsForm.querySelectorAll(".test-btn").forEach((btn) => {
     setSettingsStatus(`Testing ${target}…`);
     try {
       await saveSettingsForm();
-      const res = await fetch("/api/settings/test", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ target }),
-      });
-      const { ok, detail } = await res.json();
+      const { ok, detail } = await postJson("/api/settings/test", { target });
       setSettingsStatus(detail, ok);
     } catch (err) {
       setSettingsStatus(err.message, false);

@@ -20,6 +20,7 @@ jobs:
           node --check server.js
           node --check lib/research.js
           node --check lib/tools.js
+          node --check lib/settings.js
           node --check public/app.js
       - name: Unit + integration tests
         run: npm test
